@@ -16,6 +16,7 @@ import {
   GripVertical,
   LayoutTemplate,
   ListChecks,
+  Link2,
   UserRound,
   Users,
   Rows3,
@@ -67,6 +68,7 @@ import {
 } from "@/components/ui/select";
 import { useProjectAccess } from "@/components/projects/ProjectTeamPanel";
 import { TaskAttachments } from "@/components/projects/TaskAttachments";
+import { TaskExtrasPanel, checklistProgress, useProjectChecklists, type ChecklistRow } from "@/components/projects/TaskExtras";
 import {
   ACCEPT_ATTACHMENTS,
   MAX_ATTACHMENT_MB,
@@ -135,6 +137,10 @@ type TaskCtx = {
   /** exclui (fica registrado no histórico do projeto) */
   deleteMessage?: (m: TaskMessage) => Promise<void>;
   deleteTask?: (t: StageTask) => Promise<void>;
+  /** checklist de cada tarefa (itens e perguntas) */
+  checklists: Map<string, ChecklistRow[]>;
+  projectId: string;
+  refreshTasks: () => void;
 };
 const TaskContext = createContext<TaskCtx | null>(null);
 
@@ -487,6 +493,7 @@ export function RoadmapStagesPanel({
   const delTaskFn = useServerFn(deleteProjectStageTask);
   const delMsgFn = useServerFn(deleteTaskMessage);
   const [highlightId, setHighlightId] = useState<string | null>(null);
+  const checklists = useProjectChecklists(projectId, (stageTasksQ.data ?? []).map((t) => t.id));
   const taskCtx = useMemo<TaskCtx>(() => {
     const messages = new Map<string, TaskMessage[]>();
     for (const m of messagesQ.data ?? []) messages.set(m.task_id, [...(messages.get(m.task_id) ?? []), m]);
@@ -495,6 +502,9 @@ export function RoadmapStagesPanel({
       canEditAll,
       canEditTask: (t) => canEditAll || (!!meId && t.assignee_id === meId),
       messages,
+      checklists,
+      projectId,
+      refreshTasks: () => qc.invalidateQueries({ queryKey: ["project-stage-tasks", projectId] }),
       highlightId,
       sendMessage: async (t, body, visibility, recipientId) => {
         const vis = visibility;
@@ -534,7 +544,7 @@ export function RoadmapStagesPanel({
       },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messagesQ.data, meId, canEditAll, highlightId, projectId]);
+  }, [messagesQ.data, meId, canEditAll, highlightId, projectId, checklists]);
 
   // Chegou por um aviso: abre a etapa da tarefa e rola até ela
   const focusedRef = useRef<string | null>(null);
@@ -2055,6 +2065,11 @@ function StageTaskCard({
   const highlighted = ctx?.highlightId === t.id;
   const files = attach?.byTask.get(t.id) ?? [];
   const [showFiles, setShowFiles] = useState(false);
+  const [showExtras, setShowExtras] = useState(false);
+  const checks = ctx?.checklists.get(t.id) ?? [];
+  const prog = checklistProgress(checks);
+  const linkCount = t.links?.length ?? 0;
+  const hasExtras = checks.length > 0 || linkCount > 0 || !!t.description?.trim();
   const st = cardState(t);
   const who: Who = isClient ? (t.assignee_id ? `c:${t.assignee_id}` : "cliente") : t.assignee_id ? `u:${t.assignee_id}` : "equipe";
   const prio = t.priority === "critica" ? "Urgente" : t.priority === "alta" ? "Alta" : null;
@@ -2131,7 +2146,32 @@ function StageTaskCard({
               <Paperclip className="h-3.5 w-3.5" /> {files.length ? `${files.length} arquivo${files.length > 1 ? "s" : ""}` : "Anexar"}
             </button>
           )}
+          {ctx && (hasExtras || canEdit) && (
+            <button
+              type="button"
+              onClick={() => setShowExtras((v) => !v)}
+              aria-expanded={showExtras}
+              className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold ${
+                checks.length && prog.ok === prog.total ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"
+                  : hasExtras ? "bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300" : "bg-muted/60 text-muted-foreground"}`}
+            >
+              <ListChecks className="h-3.5 w-3.5" />
+              {checks.length ? `Checklist ${prog.ok}/${prog.total}` : "Checklist"}
+              {linkCount > 0 && <span className="ml-1 inline-flex items-center gap-0.5"><Link2 className="h-3 w-3" />{linkCount}</span>}
+            </button>
+          )}
         </div>
+        {ctx && showExtras && (
+          <TaskExtrasPanel
+            projectId={ctx.projectId}
+            taskId={t.id}
+            description={t.description}
+            links={t.links ?? []}
+            rows={checks}
+            canEdit={canEdit}
+            onLinksSaved={ctx.refreshTasks}
+          />
+        )}
         {attach && showFiles && (
           <TaskAttachments
             items={files.map((a) => ({ ...a, created_at: a.uploaded_at }))}
@@ -2183,6 +2223,11 @@ function StageTaskRow({
   const highlighted = ctx?.highlightId === t.id;
   const files = attach?.byTask.get(t.id) ?? [];
   const [showFiles, setShowFiles] = useState(false);
+  const [showExtras, setShowExtras] = useState(false);
+  const checks = ctx?.checklists.get(t.id) ?? [];
+  const prog = checklistProgress(checks);
+  const linkCount = t.links?.length ?? 0;
+  const hasExtras = checks.length > 0 || linkCount > 0 || !!t.description?.trim();
   const who: Who = isClient
     ? t.assignee_id
       ? `c:${t.assignee_id}`
@@ -2280,8 +2325,32 @@ function StageTaskRow({
             {files.length > 0 && files.length}
           </button>
         )}
+        {ctx && (hasExtras || canEdit) && (
+          <button
+            type="button"
+            onClick={() => setShowExtras((v) => !v)}
+            aria-expanded={showExtras}
+            className={[
+              "inline-flex h-10 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] max-sm:border sm:h-7 sm:rounded-full sm:px-2",
+              checks.length && prog.ok === prog.total
+                ? "bg-emerald-100 font-medium text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"
+                : hasExtras ? "bg-violet-100 font-medium text-violet-800 dark:bg-violet-500/15 dark:text-violet-300" : "text-muted-foreground hover:text-foreground",
+            ].join(" ")}
+            title="Checklist, perguntas e links"
+            aria-label={`Checklist e links (${prog.ok}/${prog.total})`}
+          >
+            <ListChecks className="h-3.5 w-3.5" />
+            {checks.length > 0 && `${prog.ok}/${prog.total}`}
+            {linkCount > 0 && <span className="inline-flex items-center gap-0.5"><Link2 className="h-3 w-3" />{linkCount}</span>}
+          </button>
+        )}
         </div>
       </div>
+      {ctx && showExtras && (
+        <div className="px-2 pb-2.5 pl-8">
+          <TaskExtrasPanel projectId={ctx.projectId} taskId={t.id} description={t.description} links={t.links ?? []} rows={checks} canEdit={canEdit} onLinksSaved={ctx.refreshTasks} />
+        </div>
+      )}
       {attach && showFiles && (
         <div className="px-2 pb-2.5 pl-8">
           <TaskAttachments

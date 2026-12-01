@@ -4,7 +4,8 @@ import { ptBR } from "date-fns/locale";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Plus, Trash2, Pencil, CalendarRange, AlertTriangle, ArrowUp, ArrowDown, Users, UserRound, UserPlus, Mail, Copy } from "lucide-react";
+import { Plus, Trash2, Pencil, CalendarRange, AlertTriangle, ArrowUp, ArrowDown, Users, UserRound, UserPlus, Mail, Copy, ListChecks } from "lucide-react";
+import { TemplateTaskExtrasDialog, extrasCount, type TemplateExtras } from "@/components/projects/TemplateTaskExtrasDialog";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -60,6 +61,8 @@ type TaskDraft = {
   responsible_type: "equipe" | "cliente";
   /** pessoa da equipe do modelo que executa (null = equipe, sem pessoa) */
   assignee_user_id: string | null;
+  /** instruções, checklist/perguntas, links e arquivos (migração 40) */
+  extras?: TemplateExtras;
 };
 
 const ROLE_LABEL: Record<TemplateMember["access_role"], string> = {
@@ -106,6 +109,12 @@ function toDrafts(ref: string, t: ProjectTemplate): StageDraft[] {
       due: dated[i].tasks[j].due,
       responsible_type: k.responsible_type ?? "equipe",
       assignee_user_id: k.assignee_user_id ?? null,
+      extras: {
+        description: k.description ?? "",
+        checklist: k.checklist ?? [],
+        links: k.links ?? [],
+        attachments: k.attachments ?? [],
+      },
     })),
   }));
 }
@@ -369,6 +378,7 @@ function TemplateDialog({
     })));
   };
   const patch = (i: number, p: Partial<StageDraft>) => setStages((d) => d.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const [extrasFor, setExtrasFor] = useState<{ stage: number; task: number } | null>(null);
   const patchTask = (i: number, k: number, p: Partial<TaskDraft>) =>
     setStages((d) => d.map((x, j) => (j === i ? { ...x, tasks: x.tasks.map((y, m) => (m === k ? { ...y, ...p } : y)) } : x)));
   const move = (i: number, dir: -1 | 1) => setStages((d) => {
@@ -412,6 +422,10 @@ function TemplateDialog({
             responsible_type: t.responsible_type,
             visible_to_client: t.responsible_type === "cliente",
             assignee_user_id: t.responsible_type === "cliente" ? null : t.assignee_user_id,
+            description: t.extras?.description?.trim() || null,
+            checklist: (t.extras?.checklist ?? []).filter((c) => c.label.trim()).map((c) => ({ label: c.label.trim(), kind: c.kind })),
+            links: t.extras?.links ?? [],
+            attachments: t.extras?.attachments ?? [],
           })),
         })),
         members: members.map((m) => ({
@@ -642,11 +656,11 @@ function TemplateDialog({
                       )}
                     </div>
                     <div className="hidden grid-cols-[56px_minmax(0,1fr)_150px_15rem_40px] gap-2 bg-muted/50 px-4 py-2 text-[11px] font-bold uppercase tracking-wide text-muted-foreground md:grid">
-                      <span>Ordem</span><span>Tarefa</span><span>Prazo</span><span>Quem executa</span><span />
+                      <span>Ordem</span><span>Tarefa</span><span>Prazo</span><span>Quem executa</span><span>Detalhes</span><span />
                     </div>
                     {cur.tasks.length === 0 && <p className="border-t px-4 py-4 text-sm text-muted-foreground">Nenhuma tarefa padrão nesta etapa.</p>}
                     {cur.tasks.map((t, k) => (
-                      <div key={k} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t px-4 py-2 md:grid-cols-[56px_minmax(0,1fr)_150px_15rem_40px]">
+                      <div key={k} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t px-4 py-2 md:grid-cols-[56px_minmax(0,1fr)_150px_15rem_auto_40px]">
                         <div className="hidden items-center md:flex">
                           <button type="button" className="rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-30" aria-label="Subir tarefa" disabled={k === 0} onClick={() => moveTask(selIdx, k, -1)}><ArrowUp className="h-3.5 w-3.5" /></button>
                           <button type="button" className="rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-30" aria-label="Descer tarefa" disabled={k === cur.tasks.length - 1} onClick={() => moveTask(selIdx, k, 1)}><ArrowDown className="h-3.5 w-3.5" /></button>
@@ -681,6 +695,17 @@ function TemplateDialog({
                             <SelectItem value="cliente">Cliente (conclui pelo portal)</SelectItem>
                           </SelectContent>
                         </Select>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className={`h-9 gap-1 px-2.5 text-xs ${extrasCount(t.extras ?? {}) ? "border-violet-300 bg-violet-50 text-violet-800" : ""}`}
+                          onClick={() => setExtrasFor({ stage: selIdx, task: k })}
+                          title="Instruções, checklist/perguntas, links e arquivos"
+                        >
+                          <ListChecks className="h-3.5 w-3.5" />
+                          {extrasCount(t.extras ?? {}) ? extrasSummary(t.extras!) : "Detalhes"}
+                        </Button>
                         <Button variant="ghost" size="icon" className="h-9 w-9 text-rose-600" aria-label="Remover tarefa padrão"
                           onClick={() => setStages((d) => d.map((x, j) => (j === selIdx ? { ...x, tasks: x.tasks.filter((_, mi) => mi !== k) } : x)))}>
                           <Trash2 className="h-3.5 w-3.5" />
@@ -797,9 +822,29 @@ function TemplateDialog({
             qcDlg.invalidateQueries({ queryKey: ["org-team-members", orgId] });
           }}
         />
+        {extrasFor && orgId && stages[extrasFor.stage]?.tasks[extrasFor.task] && (
+          <TemplateTaskExtrasDialog
+            open
+            onOpenChange={(v) => { if (!v) setExtrasFor(null); }}
+            taskTitle={stages[extrasFor.stage].tasks[extrasFor.task].title}
+            organizationId={orgId}
+            value={stages[extrasFor.stage].tasks[extrasFor.task].extras ?? { description: "", checklist: [], links: [], attachments: [] }}
+            onSave={(v) => patchTask(extrasFor.stage, extrasFor.task, { extras: v })}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Resumo curto do botão "Detalhes": "3 itens · 1 link · 2 arq." */
+function extrasSummary(x: TemplateExtras) {
+  const parts: string[] = [];
+  if (x.checklist.length) parts.push(`${x.checklist.length} ${x.checklist.length === 1 ? "item" : "itens"}`);
+  if (x.links.length) parts.push(`${x.links.length} link${x.links.length > 1 ? "s" : ""}`);
+  if (x.attachments.length) parts.push(`${x.attachments.length} arq.`);
+  if (!parts.length && x.description.trim()) parts.push("Instruções");
+  return parts.join(" · ");
 }
 
 type Person = { user_id: string; name: string; email: string | null };

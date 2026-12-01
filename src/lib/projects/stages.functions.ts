@@ -32,7 +32,17 @@ export type TemplateTask = {
   visible_to_client?: boolean;
   /** pessoa da equipe do modelo que executa a tarefa */
   assignee_user_id?: string | null;
+  /** migração 40: checklist (itens ou perguntas), links e arquivos da tarefa padrão */
+  checklist?: TemplateChecklistItem[];
+  links?: TemplateLink[];
+  attachments?: TemplateFileRef[];
 };
+
+export type TemplateChecklistItem = { label: string; kind: "item" | "question" };
+export type TemplateLink = { title: string; url: string };
+export type TemplateFileRef = { id: string; name: string; path: string; size: number; mime: string };
+
+const asArr = (v: unknown) => (Array.isArray(v) ? v : []);
 
 export type TemplateMember = {
   user_id: string;
@@ -253,7 +263,9 @@ export const listProjectTemplates = createServerFn({ method: "GET" })
       const stageIds = stageList.map((s) => s.id as string);
       const base = "stage_id, title, description, due_offset_days, sort_order, responsible_type, visible_to_client";
       // assignee_user_id chega com a migração 24; sem ela, lê o que existe
-      let res = await db.from("project_template_tasks").select(`${base}, assignee_user_id`).in("stage_id", stageIds).order("sort_order");
+      // checklist/links/attachments chegam com a migração 40; assignee_user_id com a 24
+      let res = await db.from("project_template_tasks").select(`${base}, assignee_user_id, checklist, links, attachments`).in("stage_id", stageIds).order("sort_order");
+      if (res.error) res = await db.from("project_template_tasks").select(`${base}, assignee_user_id`).in("stage_id", stageIds).order("sort_order");
       if (res.error) res = await db.from("project_template_tasks").select(base).in("stage_id", stageIds).order("sort_order");
       tasks = (res.data ?? []) as any[];
     }
@@ -287,6 +299,9 @@ export const listProjectTemplates = createServerFn({ method: "GET" })
               responsible_type: (k.responsible_type ?? "equipe") as "equipe" | "cliente",
               visible_to_client: !!k.visible_to_client,
               assignee_user_id: (k.assignee_user_id ?? null) as string | null,
+              checklist: asArr(k.checklist) as TemplateChecklistItem[],
+              links: asArr(k.links) as TemplateLink[],
+              attachments: asArr(k.attachments) as TemplateFileRef[],
             })),
         })),
     })) as ProjectTemplate[];
@@ -320,6 +335,18 @@ export const saveProjectTemplate = createServerFn({ method: "POST" })
                     responsible_type: z.enum(["equipe", "cliente"]).default("equipe"),
                     visible_to_client: z.boolean().default(false),
                     assignee_user_id: uuid.nullable().optional(),
+                    checklist: z
+                      .array(z.object({ label: z.string().trim().min(1).max(300), kind: z.enum(["item", "question"]).default("item") }))
+                      .max(50)
+                      .optional(),
+                    links: z
+                      .array(z.object({ title: z.string().trim().max(120).default(""), url: z.string().trim().url().max(1000).refine((u) => /^https?:\/\//i.test(u), "Use um link que comece com http:// ou https://") }))
+                      .max(20)
+                      .optional(),
+                    attachments: z
+                      .array(z.object({ id: uuid, name: z.string().max(200), path: z.string().max(300), size: z.number().int().min(0), mime: z.string().max(120) }))
+                      .max(20)
+                      .optional(),
                   }),
                 )
                 .max(60)
@@ -421,6 +448,11 @@ export const saveProjectTemplate = createServerFn({ method: "POST" })
     }
 
     const withAssignee = data.stages.some((s) => (s.tasks ?? []).some((t) => t.assignee_user_id));
+    // extras (migração 40) só vão quando alguma tarefa tem — sem a migração o resto continua salvando
+    const withExtras = data.stages.some((s) =>
+      (s.tasks ?? []).some((t) => (t.checklist?.length ?? 0) + (t.links?.length ?? 0) + (t.attachments?.length ?? 0) > 0),
+    );
+    const filePrefix = `tt/${data.organization_id}/`;
     const taskRows = data.stages.flatMap((s, i) => {
       const stageId = stageIdByOrder.get(i);
       if (!stageId) return [];
@@ -440,6 +472,13 @@ export const saveProjectTemplate = createServerFn({ method: "POST" })
           visible_to_client: t.visible_to_client ?? false,
           sort_order: j,
           ...(withAssignee ? { assignee_user_id: assignee } : {}),
+          ...(withExtras
+            ? {
+                checklist: t.checklist ?? [],
+                links: (t.links ?? []).map((l) => ({ title: l.title || l.url, url: l.url })),
+                attachments: (t.attachments ?? []).filter((a) => a.path.startsWith(filePrefix)),
+              }
+            : {}),
         };
       });
     });
@@ -451,6 +490,9 @@ export const saveProjectTemplate = createServerFn({ method: "POST" })
   });
 
 function migrationHint(msg: string) {
+  if (/checklist|links|attachments/.test(msg) && /project_template_tasks|column/.test(msg)) {
+    return "Arquivos, links e checklist das tarefas do modelo precisam da migração 40 no banco (supabase/migrations-org/40_tarefa_modelo_anexos_links_checklist.sql).";
+  }
   return /project_template_members|assignee_user_id/.test(msg)
     ? "A equipe do modelo precisa da migração 24 no banco (supabase/migrations-org/24_equipe_modelo_notificacoes.sql)."
     : msg;
@@ -569,7 +611,8 @@ export async function applyTemplateStages(
   try {
     const stageIds = list.map((s) => s.id as string);
     const base = "stage_id, title, description, due_offset_days, sort_order, responsible_type, visible_to_client";
-    let res = await db.from("project_template_tasks").select(`${base}, assignee_user_id`).in("stage_id", stageIds).order("sort_order");
+    let res = await db.from("project_template_tasks").select(`${base}, assignee_user_id, checklist, links, attachments`).in("stage_id", stageIds).order("sort_order");
+    if (res.error) res = await db.from("project_template_tasks").select(`${base}, assignee_user_id`).in("stage_id", stageIds).order("sort_order");
     if (res.error) res = await db.from("project_template_tasks").select(base).in("stage_id", stageIds).order("sort_order");
     const tasks = (res.data ?? []) as any[];
     if (tasks.length) {
@@ -610,7 +653,55 @@ export async function applyTemplateStages(
             };
           });
       });
-      if (taskRows.length) await db.from("tasks").insert(taskRows);
+      if (taskRows.length) {
+        // links vão na própria tarefa (migração 40); se a coluna não existir, insere sem eles
+        const extrasByKey = new Map<string, any>();
+        list.forEach((tplStage, i) => {
+          const projectStageId = projectStageByOrder.get(i);
+          if (!projectStageId) return;
+          tasks.filter((t) => t.stage_id === tplStage.id).forEach((t, j) => extrasByKey.set(`${projectStageId}#${j}`, t));
+        });
+        const anyLinks = [...extrasByKey.values()].some((t) => asArr(t.links).length);
+        let ins = await db
+          .from("tasks")
+          .insert(anyLinks ? taskRows.map((r: any) => ({ ...r, links: asArr(extrasByKey.get(`${r.stage_id}#${r.position}`)?.links) })) : taskRows)
+          .select("id, stage_id, position");
+        if (ins.error && anyLinks) ins = await db.from("tasks").insert(taskRows).select("id, stage_id, position");
+        const created = (ins.data ?? []) as Array<{ id: string; stage_id: string; position: number }>;
+
+        // checklist → task_checklists; arquivos → anexos da tarefa
+        const checkRows: any[] = [];
+        const filePairs: Array<{ taskId: string; files: TemplateFileRef[] }> = [];
+        for (const c of created) {
+          const tpl = extrasByKey.get(`${c.stage_id}#${c.position}`);
+          if (!tpl) continue;
+          asArr(tpl.checklist).forEach((it: any, k: number) => {
+            if (!it?.label) return;
+            checkRows.push({
+              task_id: c.id,
+              owner_id: opts.ownerId,
+              label: String(it.label).slice(0, 300),
+              kind: it.kind === "question" ? "question" : "item",
+              done: false,
+              position: k,
+            });
+          });
+          if (asArr(tpl.attachments).length) filePairs.push({ taskId: c.id, files: asArr(tpl.attachments) as TemplateFileRef[] });
+        }
+        if (checkRows.length && opts.ownerId) {
+          const { error: cErr } = await db.from("task_checklists").insert(checkRows);
+          // sem a migração 40 (coluna kind) grava os itens como lista simples
+          if (cErr) await db.from("task_checklists").insert(checkRows.map(({ kind, ...r }) => r));
+        }
+        if (filePairs.length) {
+          const { copyTemplateFilesToTasks } = await import("./template-files.server");
+          await copyTemplateFilesToTasks(filePairs, {
+            projectId: opts.projectId,
+            organizationId: opts.organizationId,
+            userId: opts.ownerId ?? null,
+          });
+        }
+      }
     }
   } catch {
     // tarefas padrão são complementares
@@ -677,6 +768,9 @@ export type StageTask = {
   visible_to_client: boolean;
   completed_at: string | null;
   assignee_id: string | null;
+  /** instruções da tarefa e links (migração 40) */
+  description?: string | null;
+  links?: Array<{ title: string; url: string }>;
 };
 
 /**
@@ -713,20 +807,23 @@ export const listProjectStageTasks = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ project_id: uuid }).parse(d))
   .handler(async ({ data, context }): Promise<StageTask[]> => {
     const db = context.supabase as any;
-    const { data: rows, error } = await db
-      .from("tasks")
-      .select(
-        "id, stage_id, title, status, start_date, due_date, priority, responsible_type, visible_to_client, completed_at, assignee_id",
-      )
-      .eq("project_id", data.project_id)
-      .not("stage_id", "is", null)
-      .neq("status", "cancelado") // excluídas ficam só no histórico
-      // sequência do modelo dentro da etapa; depois prazo e criação
-      .order("position", { ascending: true })
-      .order("due_date", { ascending: true, nullsFirst: false })
-      .order("created_at", { ascending: true });
-    if (error) throw new Error(error.message);
-    return (rows ?? []) as StageTask[];
+    const base = "id, stage_id, title, status, start_date, due_date, priority, responsible_type, visible_to_client, completed_at, assignee_id, description";
+    const run = (cols: string) =>
+      db
+        .from("tasks")
+        .select(cols)
+        .eq("project_id", data.project_id)
+        .not("stage_id", "is", null)
+        .neq("status", "cancelado") // excluídas ficam só no histórico
+        // sequência do modelo dentro da etapa; depois prazo e criação
+        .order("position", { ascending: true })
+        .order("due_date", { ascending: true, nullsFirst: false })
+        .order("created_at", { ascending: true });
+    // links chegam com a migração 40
+    let res = await run(`${base}, links`);
+    if (res.error) res = await run(base);
+    if (res.error) throw new Error(res.error.message);
+    return ((res.data ?? []) as any[]).map((r) => ({ ...r, links: Array.isArray(r.links) ? r.links : [] })) as StageTask[];
   });
 
 export const addProjectStageTask = createServerFn({ method: "POST" })
