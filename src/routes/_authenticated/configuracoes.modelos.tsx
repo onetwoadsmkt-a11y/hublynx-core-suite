@@ -238,6 +238,16 @@ function TemplatesPage() {
                           onClick={() => { setEditing(t); setOpen(true); }}>
                           <Pencil className="h-4 w-4" />
                         </Button>
+                        <Button variant="ghost" size="icon" aria-label="Duplicar modelo" title="Duplicar modelo" className="h-8 w-8 text-white hover:bg-white/15 hover:text-white"
+                          onClick={() => {
+                            const names = new Set(templates.map((x) => x.name.toLowerCase()));
+                            let copyName = `${t.name} (cópia)`;
+                            for (let n = 2; names.has(copyName.toLowerCase()); n++) copyName = `${t.name} (cópia ${n})`;
+                            setEditing({ ...t, id: "", name: copyName.slice(0, 120) });
+                            setOpen(true);
+                          }}>
+                          <Copy className="h-4 w-4" />
+                        </Button>
                         <Button variant="ghost" size="icon" aria-label="Remover modelo" className="h-8 w-8 text-white hover:bg-white/15 hover:text-white"
                           onClick={() => { if (confirm(`Remover o modelo "${t.name}"?`)) delM.mutate(t.id); }}>
                           <Trash2 className="h-4 w-4" />
@@ -405,7 +415,7 @@ function TemplateDialog({
       const clean = stages.map((s) => ({ ...s, name: s.name.trim(), tasks: s.tasks.filter((t) => t.title.trim()) })).filter((s) => s.name);
       const offsets = datesToOffsets(ref, clean.map((s) => ({ start: s.start, end: s.end, tasks: s.tasks.map((t) => ({ due: t.due })) })));
       return save({
-        ...(template ? { id: template.id } : {}),
+        ...(template?.id ? { id: template.id } : {}),
         organization_id: template?.organization_id ?? organizationId,
         name: name.trim(),
         description: description.trim() || null,
@@ -475,7 +485,7 @@ function TemplateDialog({
       <DialogContent className="flex h-[94dvh] max-h-[94dvh] w-[96vw] max-w-6xl flex-col gap-0 overflow-hidden p-0">
         {/* cabeçalho compacto */}
         <DialogHeader className="space-y-3 border-b bg-background px-5 pt-4 text-left sm:px-6">
-          <DialogTitle className="pr-8 text-xl font-extrabold">{template ? "Editar modelo de projeto" : "Novo modelo de projeto"}</DialogTitle>
+          <DialogTitle className="pr-8 text-xl font-extrabold">{template?.id ? "Editar modelo de projeto" : template ? "Duplicar modelo de projeto" : "Novo modelo de projeto"}</DialogTitle>
           <div className="grid gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.4fr)_180px]">
             <div className="space-y-1">
               <Label className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Nome</Label>

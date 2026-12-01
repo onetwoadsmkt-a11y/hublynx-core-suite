@@ -16,6 +16,8 @@ import {
   GripVertical,
   LayoutTemplate,
   ListChecks,
+  Loader2,
+  ArrowRightLeft,
   Link2,
   UserRound,
   Users,
@@ -91,6 +93,7 @@ import {
   setStageTaskClient,
   setStageTaskDates,
   deleteProjectStageTask,
+  moveProjectStageTask,
   deleteTaskMessage,
   rescheduleProject,
   shiftProjectStages,
@@ -137,6 +140,9 @@ type TaskCtx = {
   /** exclui (fica registrado no histórico do projeto) */
   deleteMessage?: (m: TaskMessage) => Promise<void>;
   deleteTask?: (t: StageTask) => Promise<void>;
+  /** etapas do projeto (para mudar a tarefa de etapa) */
+  stages: Array<{ id: string; name: string }>;
+  moveTask?: (t: StageTask, stageId: string) => Promise<void>;
   /** checklist de cada tarefa (itens e perguntas) */
   checklists: Map<string, ChecklistRow[]>;
   projectId: string;
@@ -491,6 +497,7 @@ export function RoadmapStagesPanel({
   });
   const datesFn = useServerFn(setStageTaskDates);
   const delTaskFn = useServerFn(deleteProjectStageTask);
+  const moveTaskFn = useServerFn(moveProjectStageTask);
   const delMsgFn = useServerFn(deleteTaskMessage);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const checklists = useProjectChecklists(projectId, (stageTasksQ.data ?? []).map((t) => t.id));
@@ -536,6 +543,12 @@ export function RoadmapStagesPanel({
         qc.invalidateQueries({ queryKey: ["project-task-messages", projectId] });
         qc.invalidateQueries({ queryKey: ["project-journey", projectId] });
       },
+      stages: (stagesQ.data ?? []).map((x) => ({ id: x.id, name: x.name })),
+      moveTask: async (t, stageId) => {
+        const r = await moveTaskFn({ data: { task_id: t.id, stage_id: stageId } });
+        invalidate();
+        if (r.stageName) toast.success(`“${t.title}” foi para a etapa “${r.stageName}”.`);
+      },
       deleteTask: async (t) => {
         await delTaskFn({ data: { task_id: t.id } });
         invalidate();
@@ -544,7 +557,7 @@ export function RoadmapStagesPanel({
       },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messagesQ.data, meId, canEditAll, highlightId, projectId, checklists]);
+  }, [messagesQ.data, meId, canEditAll, highlightId, projectId, checklists, stagesQ.data]);
 
   // Chegou por um aviso: abre a etapa da tarefa e rola até ela
   const focusedRef = useRef<string | null>(null);
@@ -1991,6 +2004,46 @@ function StageTasksDialog({
 }
 
 /** Excluir tarefa: só quem edita o projeto; a exclusão fica no histórico. */
+/** Mudar a tarefa de etapa (só quem edita o projeto). */
+function MoveTaskButton({ t, ctx, className = "" }: { t: StageTask; ctx: TaskCtx | null; className?: string }) {
+  const [busy, setBusy] = useState(false);
+  if (!ctx?.moveTask || !ctx.canEditAll || ctx.stages.length < 2) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          disabled={busy}
+          className={`inline-flex shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 ${className}`}
+          aria-label={`Mudar a tarefa ${t.title} de etapa`}
+          title="Mudar de etapa"
+        >
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRightLeft className="h-3.5 w-3.5" />}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-h-80 w-64 overflow-y-auto">
+        <DropdownMenuLabel className="text-xs">Mover para a etapa</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {ctx.stages.map((st, i) => (
+          <DropdownMenuItem
+            key={st.id}
+            disabled={st.id === t.stage_id}
+            onSelect={async () => {
+              setBusy(true);
+              try { await ctx.moveTask!(t, st.id); } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+            }}
+            className="gap-2 text-sm"
+          >
+            <span className="w-5 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{i + 1}.</span>
+            <span className="min-w-0 flex-1 truncate">{st.name}</span>
+            {st.id === t.stage_id && <span className="text-[10px] font-semibold text-muted-foreground">atual</span>}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function DeleteTaskButton({ t, ctx, className = "" }: { t: StageTask; ctx: TaskCtx | null; className?: string }) {
   const [busy, setBusy] = useState(false);
   if (!ctx?.deleteTask || !ctx.canEditAll) return null;
@@ -2088,6 +2141,7 @@ function StageTaskCard({
           {prio && <span className="rounded-full bg-background/80 px-2 py-0.5 text-[11px] font-bold">{prio}</span>}
           {mine && !isDone && <span className="rounded-full bg-[var(--brand-dark,#0a2557)] px-2 py-0.5 text-[11px] font-bold text-white">Sua</span>}
           {isClient && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">Cliente executa</span>}
+          <MoveTaskButton t={t} ctx={ctx} className="-my-1 h-7 w-7 bg-background/70" />
           <DeleteTaskButton t={t} ctx={ctx} className="-my-1 h-7 w-7 bg-background/70" />
         </span>
       </div>
@@ -2306,6 +2360,7 @@ function StageTaskRow({
           </button>
         )}
         <TaskDatesButton t={t} canEdit={canEdit} onSave={ctx?.saveDates} />
+        <MoveTaskButton t={t} ctx={ctx} className="h-10 w-10 max-sm:border sm:h-7 sm:w-7" />
         <DeleteTaskButton t={t} ctx={ctx} className="h-10 w-10 max-sm:border sm:h-7 sm:w-7" />
         {attach && (
           <button

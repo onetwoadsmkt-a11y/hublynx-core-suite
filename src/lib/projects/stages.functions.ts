@@ -956,6 +956,41 @@ export const setStageTaskDates = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+/**
+ * Muda a tarefa de etapa dentro do mesmo projeto (vai para o fim da etapa de destino).
+ * Só quem edita o projeto (gestor/editor/admin). O histórico da tarefa registra a mudança.
+ */
+export const moveProjectStageTask = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ task_id: uuid, stage_id: uuid }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = context.supabase as any;
+    const { data: task, error } = await db.from("tasks").select("id, project_id, stage_id").eq("id", data.task_id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!task?.project_id) throw new Error("Tarefa não encontrada.");
+    if (task.stage_id === data.stage_id) return { ok: true as const, stageName: null as string | null };
+    const { data: can } = await db.rpc("can_edit_project", { _project: task.project_id });
+    if (can !== true) throw new Error("Só quem edita o projeto pode mudar a tarefa de etapa.");
+    const { data: stage } = await db.from("project_stages").select("id, name, project_id").eq("id", data.stage_id).maybeSingle();
+    if (!stage || stage.project_id !== task.project_id) throw new Error("Etapa não encontrada neste projeto.");
+    const { data: last } = await db
+      .from("tasks")
+      .select("position")
+      .eq("stage_id", stage.id)
+      .order("position", { ascending: false, nullsFirst: false })
+      .limit(1)
+      .maybeSingle();
+    const { data: row, error: uErr } = await db
+      .from("tasks")
+      .update({ stage_id: stage.id, position: (Number(last?.position) || 0) + 1 })
+      .eq("id", task.id)
+      .select("id")
+      .maybeSingle();
+    if (uErr) throw new Error(uErr.message);
+    if (!row) throw new Error("Sem permissão para mudar esta tarefa de etapa.");
+    return { ok: true as const, stageName: stage.name as string };
+  });
+
 export const setProjectStageTaskDone = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ task_id: uuid, done: z.boolean() }).parse(d))

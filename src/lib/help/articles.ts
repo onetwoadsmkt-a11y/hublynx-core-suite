@@ -476,6 +476,7 @@ export const HELP_CATEGORIES: HelpCategory[] = [
           { title: "Abra o projeto", text: "Clique no projeto. A faixa do topo mostra o progresso, o prazo, os dias restantes, a equipe e os riscos." },
           { title: "Etapas", text: "Na aba “Etapas”, escolha a etapa à esquerda e veja as tarefas pendentes. Filtre por Todas, Minhas, Atrasadas ou por pessoa da Equipe." },
           { title: "Conclua e date tarefas", text: "Em cada tarefa, ajuste início e prazo e clique em “Concluir” ao terminar. Quem é executor só conclui as próprias tarefas." },
+          { title: "Mudar a tarefa de etapa", text: "Quem edita o projeto vê, em cada tarefa, o botão de setas (⇄) ao lado da lixeira. Clique e escolha a etapa de destino: a tarefa vai para o fim da lista daquela etapa, com prazo, responsável, arquivos, checklist e mensagens." },
           { title: "Checklist, perguntas e links", text: "O botão “Checklist N/M” da tarefa abre as instruções, os itens para marcar, as perguntas (escreva a resposta; salva ao sair do campo) e os links. Quem pode editar a tarefa também inclui ou tira itens, perguntas e links. O botão fica verde quando tudo está marcado e respondido." },
           { title: "Mande mensagens", text: "No campo de mensagem da tarefa, escolha o destino: Equipe (todos), uma pessoa específica ou Cliente (aparece no portal). Envie arquivos pela tarefa." },
           { title: "Nova tarefa", text: "Clique em “Nova tarefa” na faixa do topo, escolha a etapa, o responsável e o prazo." },
@@ -502,6 +503,7 @@ export const HELP_CATEGORIES: HelpCategory[] = [
         path: "/configuracoes/modelos",
         steps: [
           { title: "Abra os modelos", text: "Em “Configurações › Modelos de projeto”, crie um modelo (ex.: Implantação de franquia) ou abra um existente." },
+          { title: "Duplicar um modelo", text: "Para criar uma variação sem começar do zero, clique no ícone de copiar no cartão do modelo. Abre “Duplicar modelo de projeto” já com etapas, tarefas, detalhes e pessoas, e o nome “(cópia)”. Ajuste o nome e o que quiser e clique em “Salvar modelo” — só então a cópia é criada; o modelo original não muda." },
           { title: "Etapas", text: "Na aba “Etapas e tarefas”, clique em “Adicionar etapa”: informe nome, fase, prazo e aviso da etapa." },
           { title: "Tarefas padrão", text: "Dentro de cada etapa, adicione as tarefas, ordene com ↑ ↓ e escolha “Quem executa” (pessoa, Equipe ou Cliente). Use “Responsável de todas as tarefas da etapa” para aplicar de uma vez." },
           { title: "Detalhes de cada tarefa", text: "Em cada tarefa padrão, clique em “Detalhes”: escreva as Instruções, monte o Checklist (escolha “Item” para caixas de marcar ou “Pergunta” para um campo de resposta, e ordene com ↑ ↓), adicione Links (nome + endereço) e anexe Arquivos (PDF, imagem, Excel, Word ou CSV, até 20 MB). Clique em “Aplicar na tarefa”; o botão passa a mostrar o resumo (ex.: 4 itens · 1 link · 1 arq.)." },
