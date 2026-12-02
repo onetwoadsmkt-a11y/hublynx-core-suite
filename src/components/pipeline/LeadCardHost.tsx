@@ -6,9 +6,12 @@ import { useServerFn } from "@tanstack/react-start";
 import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { listPipelineTags } from "@/lib/pipeline/tags.functions";
-import { LeadDrawer } from "./LeadDrawer";
-import { WinLeadDialog } from "./WinLeadDialog";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
+
+// O card do lead (com editor, agendamentos, arquivos…) é pesado: só baixa quando um lead
+// é aberto fora do Pipeline. Antes ia junto na abertura de qualquer tela do sistema.
+const LeadDrawer = lazy(() => import("./LeadDrawer").then((m) => ({ default: m.LeadDrawer })));
+const WinLeadDialog = lazy(() => import("./WinLeadDialog").then((m) => ({ default: m.WinLeadDialog })));
 import type { Lead } from "./types";
 import { cn } from "@/lib/utils";
 
@@ -139,9 +142,10 @@ export function LeadCardHost() {
   const tags = (tagsData?.tags ?? []).filter((t: any) => t.active !== false);
   const [winLead, setWinLead] = useState<Lead | null>(null);
 
+  if (!leadId && !winLead) return null;
   return (
-    <>
-    <WinLeadDialog lead={winLead} onOpenChange={(v) => !v && setWinLead(null)} />
+    <Suspense fallback={null}>
+    {winLead && <WinLeadDialog lead={winLead} onOpenChange={(v) => !v && setWinLead(null)} />}
     <LeadDrawer
       lead={leadId && lead ? lead : null}
       stages={stage ? [stage as any] : []}
@@ -150,6 +154,6 @@ export function LeadCardHost() {
       onEdit={() => { setOpenLead(null); navigate({ to: "/pipeline" }); }}
       onWin={(l) => setWinLead(l)}
     />
-    </>
+    </Suspense>
   );
 }

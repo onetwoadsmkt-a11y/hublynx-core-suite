@@ -361,9 +361,10 @@ function TaskNotificationsRunner() {
       try { localStorage.setItem(key, String(Date.now())); } catch { /* sem armazenamento */ }
       runFn({ data: { organizationId: orgId } }).catch(() => {});
     };
-    tick();
+    // Primeira rodada 20 s depois de abrir: não disputa a rede com o carregamento da tela.
+    const first = setTimeout(tick, 20_000);
     const id = setInterval(tick, 5 * 60_000);
-    return () => clearInterval(id);
+    return () => { clearTimeout(first); clearInterval(id); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orgId]);
   return null;

@@ -155,7 +155,7 @@ function RelatoriosComerciaisPage() {
     setExporting(true);
     try {
       const ids = new Set((leads as any[]).map((l) => l.id));
-      exportLeadsReportToExcel(
+      await exportLeadsReportToExcel(
         {
           leads: leads as any,
           stages: data.stages,

@@ -1,4 +1,12 @@
-import * as XLSX from "xlsx";
+import type * as XLSXT from "xlsx";
+
+// A biblioteca do Excel (~140 KB) só baixa quando alguém exporta — antes ia junto na
+// abertura do sistema (o card do lead importa este arquivo).
+let XLSX: typeof XLSXT;
+async function loadXlsx() {
+  if (!XLSX) XLSX = (await import("xlsx")) as typeof XLSXT;
+  return XLSX;
+}
 import type { Lead, PipelineStage } from "@/components/pipeline/types";
 import {
   LEAD_FIELDS,
@@ -17,7 +25,7 @@ export type ReportEvent = {
   created_at: string;
 };
 
-function autoWidth(ws: XLSX.WorkSheet) {
+function autoWidth(ws: XLSXT.WorkSheet) {
   const range = XLSX.utils.decode_range(ws["!ref"] ?? "A1");
   const widths: number[] = [];
   for (let r = range.s.r; r <= range.e.r; r++) {
@@ -47,7 +55,7 @@ export type ReportOptions = {
   filename?: string;
 };
 
-export function exportLeadsReportToExcel(
+export async function exportLeadsReportToExcel(
   input: {
     leads: Lead[];
     stages: PipelineStage[];
@@ -58,6 +66,7 @@ export function exportLeadsReportToExcel(
   },
   opts: ReportOptions,
 ) {
+  await loadXlsx();
   const { leads, stages, pipelines, notes, events, taskStats } = input;
   const stageById = new Map(stages.map((s) => [s.id, s]));
   const pipelineById = new Map(pipelines.map((p) => [p.id, p.name]));

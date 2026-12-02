@@ -11,13 +11,22 @@ import { BrandTheme } from "@/components/BrandTheme";
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   beforeLoad: async ({ location }) => {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) {
+    // Sessão local (sem ida ao servidor): antes era getUser(), uma chamada à rede a cada
+    // troca de tela — no celular atrasava a abertura e cada navegação. Quem confere o
+    // acesso de verdade são o banco (RLS) e as funções do servidor.
+    const { data: s } = await supabase.auth.getSession();
+    let user = s.session?.user ?? null;
+    if (!user) {
+      const { data, error } = await supabase.auth.getUser();
+      user = error ? null : data.user;
+    }
+    const data = { user };
+    if (!data.user) {
       // depois do login, volta para a página que foi aberta (ex.: link do projeto)
       rememberNext(location.href);
       throw redirect({ to: "/auth" });
     }
-    return { user: data.user };
+    return { user: data.user! };
   },
   component: AuthenticatedLayout,
 });

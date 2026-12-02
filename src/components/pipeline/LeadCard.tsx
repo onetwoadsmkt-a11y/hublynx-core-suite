@@ -219,7 +219,7 @@ export function LeadCard({
   const exportJourney = useMutation({
     mutationFn: async () => {
       const d = await detail({ data: { leadId: lead.id } });
-      exportLeadJourneyToExcel(lead, d.events, d.tasks);
+      await exportLeadJourneyToExcel(lead, d.events, d.tasks);
     },
     onSuccess: () => toast.success("Jornada exportada"),
     onError: (e: Error) => toast.error(e.message),

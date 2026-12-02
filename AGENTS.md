@@ -262,3 +262,12 @@
 ## Duplicar modelo e mudar tarefa de etapa (01/12/2026)
 - Modelos de projeto: ícone "Duplicar modelo" no cartão abre o mesmo `TemplateDialog` com uma cópia (`id: ""`, nome "(cópia)" / "(cópia N)" sem repetir); salvar sem `id` cria um modelo novo. Os arquivos das tarefas padrão (`tt/<empresa>/…`) ficam compartilhados entre original e cópia — nada apaga esses arquivos ao remover um modelo.
 - Projeto: `moveProjectStageTask` (servidor; só `can_edit_project`; etapa precisa ser do mesmo projeto; vai para o fim da etapa — `position` = maior + 1). No Roadmap, botão ⇄ (`MoveTaskButton`, menu com as etapas numeradas e "atual") ao lado da lixeira no card e na linha da tarefa.
+
+## Abertura mais rápida no celular (02/12/2026)
+- Medido no build (JS baixado ao abrir, gzip, incluindo o núcleo): Dashboard 815 → 328 KB, Agenda/Tarefas 719 → 557 KB, Projetos 696 → 341 KB, Pipeline 727 → 594 KB.
+- `LeadCardHost` (no AppShell, carrega em toda tela) agora importa `LeadDrawer`/`WinLeadDialog` com `lazy()` e só monta quando há lead aberto — antes puxava o card inteiro (editor TipTap, dropzone, agendamentos…) em qualquer página.
+- `xlsx` sai do carregamento inicial: `export-leads.ts`/`export-report.ts` carregam a biblioteca na hora de exportar (`loadXlsx()`; as funções de exportar viraram `async` — use `await`).
+- Gráfico semanal do Dashboard (recharts) em `WeeklyChart.tsx` com `lazy()` + `Suspense` (placeholder do mesmo tamanho).
+- `/_authenticated` `beforeLoad`: `getSession()` local em vez de `getUser()` (ida ao servidor a cada navegação); `getUser()` só se não houver sessão. A proteção real continua no banco (RLS) e nas funções do servidor.
+- `TaskNotificationsRunner`: primeira rodada 20 s após abrir (antes disputava a rede com o carregamento).
+- Regra: não importar componentes pesados (card do lead, editor, xlsx, recharts) em arquivos usados pelo AppShell; use `lazy()`/`import()` dinâmico.

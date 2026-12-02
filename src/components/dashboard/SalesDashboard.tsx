@@ -2,17 +2,10 @@ import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import {
-  Bar,
-  CartesianGrid,
-  Cell,
-  ComposedChart,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { lazy, Suspense } from "react";
+
+// Gráfico (recharts, ~100 KB) baixa depois do resto do painel — o Dashboard abre mais rápido no celular.
+const WeeklyChart = lazy(() => import("./WeeklyChart"));
 import { ArrowRight, CalendarRange, Filter, LayoutGrid, RefreshCw, Target } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -519,26 +512,9 @@ export function SalesDashboard() {
             </div>
           </div>
           <div className="mt-3 h-[200px] sm:h-[250px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={x.weeks} margin={{ top: 8, right: 0, left: -22, bottom: 0 }}>
-                <CartesianGrid vertical={false} stroke="var(--border)" />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={8} />
-                <YAxis yAxisId="l" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} allowDecimals={false} />
-                <YAxis yAxisId="g" orientation="right" hide allowDecimals={false} domain={[0, (max: number) => Math.max(4, Math.ceil(max * 1.3))]} />
-                <Tooltip
-                  cursor={{ fill: "var(--muted)" }}
-                  contentStyle={{ fontSize: 12, borderRadius: 10, border: "1px solid var(--border)", background: "var(--card)", color: "var(--foreground)" }}
-                  labelFormatter={(_, p) => (p?.[0]?.payload?.periodo as string) ?? ""}
-                  formatter={(v: number, name: string) => [v, name === "leads" ? "Leads novos" : "Ganhos"]}
-                />
-                <Bar yAxisId="l" dataKey="leads" radius={[4, 4, 0, 0]} maxBarSize={36}>
-                  {x.weeks.map((_, i) => (
-                    <Cell key={i} fill="var(--primary)" fillOpacity={i === 11 ? 1 : 0.38} />
-                  ))}
-                </Bar>
-                <Line yAxisId="g" dataKey="ganhos" type="monotone" stroke="var(--foreground)" strokeWidth={2.25} dot={{ r: 3, fill: "var(--foreground)" }} activeDot={{ r: 5 }} />
-              </ComposedChart>
-            </ResponsiveContainer>
+            <Suspense fallback={<div className="h-full animate-pulse rounded-xl bg-muted/50" />}>
+              <WeeklyChart weeks={x.weeks} />
+            </Suspense>
           </div>
         </Panel>
 

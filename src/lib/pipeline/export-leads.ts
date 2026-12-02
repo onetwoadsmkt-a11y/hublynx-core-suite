@@ -1,4 +1,12 @@
-import * as XLSX from "xlsx";
+import type * as XLSXT from "xlsx";
+
+// A biblioteca do Excel (~140 KB) só baixa quando alguém exporta — antes ia junto na
+// abertura do sistema (o card do lead importa este arquivo).
+let XLSX: typeof XLSXT;
+async function loadXlsx() {
+  if (!XLSX) XLSX = (await import("xlsx")) as typeof XLSXT;
+  return XLSX;
+}
 import type { Lead, LeadEvent, PipelineStage } from "@/components/pipeline/types";
 
 function fmtDate(v?: string | null) {
@@ -35,11 +43,11 @@ function leadRow(l: Lead, stageName?: string, pipelineName?: string) {
   };
 }
 
-function save(wb: XLSX.WorkBook, filename: string) {
+function save(wb: XLSXT.WorkBook, filename: string) {
   XLSX.writeFile(wb, filename);
 }
 
-function autoWidth(ws: XLSX.WorkSheet) {
+function autoWidth(ws: XLSXT.WorkSheet) {
   const range = XLSX.utils.decode_range(ws["!ref"] ?? "A1");
   const widths: number[] = [];
   for (let r = range.s.r; r <= range.e.r; r++) {
@@ -54,12 +62,13 @@ function autoWidth(ws: XLSX.WorkSheet) {
 }
 
 /** Exporta a lista de leads como uma planilha em formato de lista (um lead por linha). */
-export function exportLeadsToExcel(
+export async function exportLeadsToExcel(
   leads: Lead[],
   stageById: Map<string, PipelineStage>,
   pipelineNameById: Map<string, string>,
   filename = `leads-${new Date().toISOString().slice(0, 10)}.xlsx`,
 ) {
+  await loadXlsx();
   const rows = leads.map((l) => {
     const stage = l.stage_id ? stageById.get(l.stage_id) : undefined;
     const pipeline = stage?.pipeline_id ? pipelineNameById.get(stage.pipeline_id) : undefined;
@@ -91,12 +100,13 @@ function journeyAsColumns(events: LeadEvent[]) {
 
 /** Exporta um lead com o histórico da jornada em abas separadas.
  *  O histórico é apresentado em colunas (cada evento vira uma coluna). */
-export function exportLeadDetailToExcel(
+export async function exportLeadDetailToExcel(
   lead: Lead,
   events: LeadEvent[],
   stageName?: string,
   pipelineName?: string,
 ) {
+  await loadXlsx();
   const wb = XLSX.utils.book_new();
   const info = Object.entries(leadRow(lead, stageName, pipelineName)).map(([Campo, Valor]) => ({
     Campo,
@@ -126,13 +136,14 @@ type JourneyTask = {
 };
 
 /** Exporta a jornada do lead: histórico em colunas, agendamentos em lista e próxima ação. */
-export function exportLeadJourneyToExcel(
+export async function exportLeadJourneyToExcel(
   lead: Lead,
   events: LeadEvent[],
   tasks: JourneyTask[],
   stageName?: string,
   pipelineName?: string,
 ) {
+  await loadXlsx();
   const wb = XLSX.utils.book_new();
 
   const pending = tasks
