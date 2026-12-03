@@ -25,7 +25,8 @@ import {
   type ProjectStatus,
 } from "@/lib/projects/projects.functions";
 import { setProjectLogo } from "@/lib/projects/access.functions";
-import { ImagePlus, Trash2 } from "lucide-react";
+import { applyTemplateToProject, listProjectTemplates, type ProjectTemplate } from "@/lib/projects/stages.functions";
+import { ImagePlus, Trash2, LayoutTemplate } from "lucide-react";
 import { listClients } from "@/lib/clients/clients.functions";
 import { toast } from "sonner";
 
@@ -83,6 +84,20 @@ export function ProjectFormDialog({
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [logoRemoved, setLogoRemoved] = useState(false);
+  // Modelo de projeto (só ao criar): etapas, tarefas, prazos, detalhes e equipe entram no projeto
+  const isNew = !(project as any)?.id;
+  const [templateId, setTemplateId] = useState<string>("");
+  const templatesFn = useServerFn(listProjectTemplates);
+  const applyTplFn = useServerFn(applyTemplateToProject);
+  const templatesQ = useQuery({
+    queryKey: ["project-templates"],
+    queryFn: () => templatesFn(),
+    enabled: open && isNew,
+    staleTime: 5 * 60_000,
+  });
+  const templates = ((templatesQ.data ?? []) as ProjectTemplate[]).filter((t) => t.active !== false);
+  const chosenTpl = templates.find((t) => t.id === templateId) ?? null;
+  useEffect(() => { if (open) setTemplateId(""); }, [open]);
   const listClientsFn = useServerFn(listClients);
   const clientsQ = useQuery({ queryKey: ["clients"], queryFn: () => listClientsFn() });
 
@@ -189,6 +204,14 @@ export function ProjectFormDialog({
         } as any,
       });
       const projectId = (res as any)?.project?.id as string | undefined;
+      if (projectId && isNew && templateId) {
+        try {
+          const r = await applyTplFn({ data: { project_id: projectId, template_id: templateId, replace: true } });
+          toast.success(`Modelo aplicado: ${r.count} etapa(s) com tarefas e equipe.`);
+        } catch (e) {
+          toast.error(`Projeto criado, mas o modelo não foi aplicado: ${(e as Error).message}. Aplique pela aba Etapas.`);
+        }
+      }
       if (projectId && (logoFile || logoRemoved)) {
         try {
           if (logoFile) {
@@ -219,6 +242,8 @@ export function ProjectFormDialog({
       qc.invalidateQueries({ queryKey: ["projects"] });
       qc.invalidateQueries({ queryKey: ["project-dashboard"] });
       qc.invalidateQueries({ queryKey: ["project-access"] });
+      qc.invalidateQueries({ queryKey: ["project-stages"] });
+      qc.invalidateQueries({ queryKey: ["project-stage-tasks"] });
       onOpenChange(false);
     },
     onError: (e: any) => toast.error(e.message ?? "Erro ao salvar"),
@@ -298,6 +323,45 @@ export function ProjectFormDialog({
               onChange={(e) => setForm({ ...form, description: e.target.value })}
             />
           </div>
+          {isNew && (
+            <div className="md:col-span-2 rounded-xl border border-dashed p-3">
+              <Label className="flex items-center gap-1.5"><LayoutTemplate className="h-4 w-4" /> Modelo de projeto</Label>
+              <Select
+                value={templateId || "none"}
+                onValueChange={(v) => {
+                  const id = v === "none" ? "" : v;
+                  setTemplateId(id);
+                  // prazo sugerido = início + duração do modelo (se o prazo ainda não foi mexido)
+                  const tpl = templates.find((t) => t.id === id);
+                  if (tpl && form.start_date && (!form.due_date || form.due_date === form.start_date)) {
+                    const days = Math.max(0, ...tpl.stages.map((st) => (st.start_offset_days ?? 0) + (st.duration_days ?? 0)));
+                    if (days > 0) {
+                      const d = new Date(`${form.start_date}T12:00:00`);
+                      d.setDate(d.getDate() + days);
+                      setForm({ ...form, due_date: d.toISOString().slice(0, 10) });
+                    }
+                  }
+                }}
+              >
+                <SelectTrigger className="mt-1.5">
+                  <SelectValue placeholder={templatesQ.isLoading ? "Carregando modelos…" : "Sem modelo"} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sem modelo (começar vazio)</SelectItem>
+                  {templates.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                {chosenTpl
+                  ? `${chosenTpl.stages.length} etapa(s), ${chosenTpl.stages.reduce((n, st) => n + st.tasks.length, 0)} tarefa(s)${chosenTpl.members.length ? ` e ${chosenTpl.members.length} pessoa(s) na equipe` : ""}. As datas são calculadas a partir do Início.`
+                  : templates.length
+                    ? "Escolha um modelo para o projeto já nascer com etapas, tarefas, prazos e equipe."
+                    : "Nenhum modelo cadastrado. Crie em Configurações › Modelos de projeto."}
+              </p>
+            </div>
+          )}
           <div>
             <Label>Cliente</Label>
             <Select

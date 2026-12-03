@@ -462,7 +462,7 @@ export const HELP_CATEGORIES: HelpCategory[] = [
         steps: [
           { title: "Novo projeto", text: "Em “Projetos”, clique em “Novo projeto”. Projetos também nascem ao ganhar um lead no pipeline." },
           { title: "Dados básicos", text: "Informe o nome do projeto, o cliente, a data de início, o prazo e o valor." },
-          { title: "Escolha um modelo", text: "Escolha um modelo de projeto para já trazer etapas, tarefas padrão, prazos e a equipe. As datas são recalculadas a partir do início." },
+          { title: "Escolha um modelo", text: "Em “Modelo de projeto” (logo abaixo da Descrição), escolha o modelo para o projeto já nascer com etapas, tarefas padrão, detalhes (checklist, links, arquivos) e a equipe. O Prazo é sugerido pela duração do modelo e as datas são calculadas a partir do Início. “Sem modelo” cria o projeto vazio." },
           { title: "Crie", text: "Clique em “Criar projeto”. Cada pessoa da equipe do modelo recebe um e-mail com as tarefas dela." },
           { title: "Encontre na lista", text: "Use “Buscar projeto ou cliente” e os filtros de cliente, status, início e prazo. Cards com contorno vermelho têm tarefas atrasadas." },
         ],

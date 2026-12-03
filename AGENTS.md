@@ -271,3 +271,6 @@
 - `/_authenticated` `beforeLoad`: `getSession()` local em vez de `getUser()` (ida ao servidor a cada navegação); `getUser()` só se não houver sessão. A proteção real continua no banco (RLS) e nas funções do servidor.
 - `TaskNotificationsRunner`: primeira rodada 20 s após abrir (antes disputava a rede com o carregamento).
 - Regra: não importar componentes pesados (card do lead, editor, xlsx, recharts) em arquivos usados pelo AppShell; use `lazy()`/`import()` dinâmico.
+
+## Novo projeto com modelo (03/12/2026)
+- `ProjectFormDialog` (só ao criar): campo "Modelo de projeto" (lista de `listProjectTemplates`, só ativos; "Sem modelo" = vazio) abaixo da Descrição, com resumo (etapas, tarefas, pessoas). Ao escolher, sugere o Prazo = Início + maior (start_offset_days + duration_days) se o prazo ainda não foi mexido. Depois do `upsert`, chama `applyTemplateToProject` (replace) — etapas, tarefas, detalhes da migração 40 e equipe; falha do modelo não desfaz o projeto (aviso para aplicar pela aba Etapas).
