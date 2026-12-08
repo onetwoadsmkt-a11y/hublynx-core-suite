@@ -73,6 +73,22 @@ export const HELP_CATEGORIES: HelpCategory[] = [
         tips: ["Se algum item do menu não aparece para você, a empresa não tem aquele módulo ou o seu acesso não inclui aquela área. Fale com o administrador da empresa."],
       },
       {
+        id: "dashboard-pdf",
+        title: "Exportar o Dashboard em PDF",
+        summary: "Baixar o relatório de métricas com os números da tela, nas cores da empresa.",
+        path: "/dashboard",
+        steps: [
+          { title: "Escolha o pipeline", text: "No seletor do topo, deixe “Todos os pipelines” para o relatório geral ou escolha um pipeline específico." },
+          { title: "Escolha o período", text: "Use 7 dias, 30 dias, 90 dias, Tudo ou Personalizado. O PDF traz o mesmo período e a comparação com o período anterior." },
+          { title: "Clique em “Exportar PDF”", text: "O botão fica no topo do Dashboard, ao lado de Padrão/Funil (no celular aparece como “PDF”). O arquivo é baixado na hora." },
+          { title: "O que vem no PDF", text: "Indicadores (leads, conversão, negócios ganhos, em negociação), Evolução das 12 semanas, Funil de conversão, Kanban agora (uma faixa por pipeline na visão geral), Por tag, Classificação dos leads e Origem dos leads, com data e hora em que foi gerado." },
+        ],
+        tips: [
+          "As cores e a logo seguem Configurações › Aparência da empresa.",
+          "Com “ocultar valores” ligado, os valores em R$ também saem ocultos no PDF.",
+        ],
+      },
+      {
         id: "dashboard",
         title: "Ler o Dashboard",
         summary: "A visão geral da operação e o painel comercial do funil.",

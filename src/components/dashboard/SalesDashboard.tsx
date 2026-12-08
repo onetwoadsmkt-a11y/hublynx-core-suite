@@ -6,7 +6,7 @@ import { lazy, Suspense } from "react";
 
 // Gráfico (recharts, ~100 KB) baixa depois do resto do painel — o Dashboard abre mais rápido no celular.
 const WeeklyChart = lazy(() => import("./WeeklyChart"));
-import { ArrowRight, CalendarRange, Filter, LayoutGrid, RefreshCw, Target } from "lucide-react";
+import { ArrowRight, CalendarRange, FileDown, Filter, LayoutGrid, Loader2, RefreshCw, Target } from "lucide-react";
 
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { leadScoreTone } from "@/components/pipeline/LeadCard";
 import { useWorkspace } from "@/hooks/useWorkspace";
+import { useBrandPalette } from "@/hooks/useBrandPalette";
 import { pipelineDashboard } from "@/lib/pipeline/dashboard.functions";
 import { classifyStage, computeFunnel, countByTag } from "@/lib/pipeline/funnel";
 import { maskBRL, useValuesUnlocked } from "@/lib/security/value-lock";
@@ -75,7 +76,9 @@ function previousRange(from: string, to: string) {
 export function SalesDashboard() {
   useValuesUnlocked(); // re-renderiza quando os valores são exibidos/ocultados
   const dashFn = useServerFn(pipelineDashboard);
-  const { activeOrganizationId, activeOrganization, isLoading: wsLoading } = useWorkspace();
+  const { activeOrganizationId, activeOrganization, brand, isLoading: wsLoading } = useWorkspace();
+  const palette = useBrandPalette();
+  const [exporting, setExporting] = useState(false);
 
   // Abre sempre na visão geral (todos os pipelines); o pipeline escolhido vale enquanto a tela está aberta.
   const [pipelineId, setPipelineId] = useState<string>("all");
@@ -236,6 +239,131 @@ export function SalesDashboard() {
     };
   }, [data, goals]);
 
+  // Relatório em PDF com os mesmos números da tela, nas cores da empresa.
+  const exportPdf = async () => {
+    if (!data || exporting) return;
+    setExporting(true);
+    try {
+      const { buildDashboardPdf, safeHex } = await import("@/lib/dashboard/dashboard-pdf");
+      const x = metrics;
+      const growth = x.prev4 > 0 ? Math.round(((x.last4 - x.prev4) / x.prev4) * 100) : null;
+      const kindOf = (s: { name: string; is_won?: boolean | null; is_lost?: boolean | null }) => {
+        const k = classifyStage(s as never);
+        return k === "ganho" || k === "perdido" || k === "nutricao" ? k : ("aberta" as const);
+      };
+      const groups = new Map<string, typeof x.stages>();
+      for (const st of x.stages) {
+        const pid = isAll && pipelines.length > 1 ? (st as { pipeline_id?: string }).pipeline_id ?? "one" : "one";
+        (groups.get(pid) ?? groups.set(pid, []).get(pid)!).push(st);
+      }
+      const hotRate = pct1(x.classes.hot.won, x.classes.hot.n);
+      const coldRate = pct1(x.classes.cold.won, x.classes.cold.n);
+      const model = {
+        orgName: activeOrganization?.name ?? "Empresa",
+        periodText: allTime ? "Situação atual · todo o período" : `${brLong(from)} a ${brLong(to)} · comparado aos ${prevRange.days} dias anteriores`,
+        pipelineText: isAll ? "Todos os pipelines" : current?.name ?? "",
+        generatedAt: new Date().toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", " às"),
+        kpis: [
+          {
+            label: allTime ? "Leads no pipeline" : "Leads novos",
+            value: String(x.m.leads),
+            delta: allTime ? null : changeBadge(x.m.leads, x.prev.leads),
+            hint: allTime ? "todos os leads, em qualquer etapa" : `vs. ${x.prev.leads} no período anterior`,
+            spark: x.weeks.map((w) => w.leads),
+          },
+          {
+            label: "Taxa de conversão",
+            value: fmtPct(x.conv),
+            delta: allTime ? null : ppBadge(x.conv, x.prevConv, x.m.leads + x.prev.leads > 0),
+            hint: allTime ? "ganhos ÷ todos os leads" : "ganhos ÷ leads do período",
+            spark: x.weeks.map((w) => (w.leads ? w.ganhos / w.leads : 0)),
+          },
+          {
+            label: "Negócios ganhos",
+            value: String(x.closed.count),
+            extra: x.closed.value > 0 ? money(x.closed.value) : undefined,
+            delta: allTime ? null : changeBadge(x.closed.count, x.prevClosed.count),
+            hint: allTime ? "em etapas de ganho" : `vs. ${x.prevClosed.count} no período anterior`,
+            spark: x.weeks.map((w) => w.ganhos),
+          },
+        ],
+        negotiation: { value: money(x.openValue), leads: x.open.length },
+        evolution: {
+          subtitle: growth === null
+            ? "Leads novos e ganhos por semana · últimas 12 semanas"
+            : `Últimas 4 semanas: ${x.last4} leads, ${growth >= 0 ? "+" : ""}${growth}% vs. as 4 anteriores`,
+          weeks: x.weeks.map((w) => ({ label: w.label, leads: w.leads, ganhos: w.ganhos })),
+        },
+        funnel: [
+          { label: "Leads", value: x.m.leads },
+          { label: "Conectados", value: x.m.conectados },
+          { label: "Reunião agendada", value: x.m.agendadas },
+          { label: "Reunião realizada", value: x.m.realizadas },
+          { label: "Proposta enviada", value: x.m.cof },
+          { label: "Ganhos", value: x.m.ganhos },
+        ],
+        conversion: fmtPct(x.conv),
+        kanban: {
+          subtitle: `${x.total} leads ${isAll && pipelines.length > 1 ? `em ${pipelines.length} pipelines` : "no pipeline"} · ${x.open.length} em aberto · ${money(x.openValue)} em negociação`,
+          groups: [...groups.entries()].map(([pid, list]) => {
+            const rows = list.map((s) => ({ s, kind: kindOf(s), agg: x.byStage.get(s.id) ?? { count: 0, total: 0, periodo: 0 } }));
+            const gTotal = rows.reduce((a, r) => a + r.agg.count, 0);
+            const neg = rows.filter((r) => r.kind === "aberta").reduce((a, r) => a + r.agg.total, 0);
+            return {
+              name: pid === "one" ? null : pipeName.get(pid) ?? "Pipeline",
+              subtitle: pid === "one" ? undefined : `${gTotal} leads · ${money(neg)} em negociação`,
+              stages: rows.map(({ s, kind, agg }) => ({
+                name: s.name,
+                color: safeHex(s.color, "#94A3B8"),
+                count: agg.count,
+                kind,
+                amount: kind === "perdido" && gTotal ? `${Math.round((agg.count / gTotal) * 100)}% dos leads` : money(agg.total),
+                foot: kind !== "aberta" ? "etapa final"
+                  : allTime ? (gTotal ? `${Math.round((agg.count / gTotal) * 100)}% do pipeline` : "—")
+                  : agg.periodo ? `+${agg.periodo} no período` : "— no período",
+              })),
+            };
+          }),
+        },
+        tags: {
+          subtitle: `% dos ${x.m.leads} leads do período`,
+          empty: "Nenhuma tag configurada. Configure em Pipeline > Configurações > Tags de conversão.",
+          rows: x.hasTags
+            ? x.tagRows.map((t) => ({ name: t.name, color: safeHex(t.color, palette.primary), count: t.count, pct: x.m.leads ? Math.round((t.count / x.m.leads) * 100) : 0 }))
+            : [],
+        },
+        classes: {
+          subtitle: x.classified ? `Lead scoring dos formulários · ${x.classified} classificados` : "Sem leads classificados no período",
+          rows: ([
+            ["hot", "Quente", "#E0452E"], ["warm", "Morno", "#D98A12"], ["cold", "Frio", "#4A6A86"], ["nutrition", "Nutrição", "#7C4DCC"],
+          ] as const)
+            .filter(([k]) => k !== "nutrition" || x.classes.nutrition.n > 0)
+            .map(([k, label, color]) => ({ label, color, n: x.classes[k].n, won: x.classes[k].won })),
+          note: hotRate > 0
+            ? coldRate > 0 ? `Leads quentes convertem ${Math.round(hotRate / coldRate)}× mais que os frios.` : `${Math.round(hotRate)}% dos leads quentes viraram negócio.`
+            : undefined,
+        },
+        sources: { rows: x.sourceRows.map((s) => ({ name: s.name, n: s.n, conv: fmtPct(s.conv), best: s.name === x.bestSource })) },
+      };
+      const logo = brand?.logoUrl ? await logoJpeg(brand.logoUrl) : null;
+      const bytes = buildDashboardPdf(model, { primary: safeHex(palette.primary, "#00D084"), ink: safeHex(palette.ink, "#0a2557"), logo });
+      const slug = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
+      const name = `dashboard-${slug(model.pipelineText || "geral")}-${allTime ? "todo-periodo" : `${from}_a_${to}`}.pdf`;
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (e) {
+      toast.error(`Não foi possível gerar o PDF: ${(e as Error).message}`);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const choosePreset = (p: Preset) => {
     if (p === "custom") return;
     setPreset(p);
@@ -286,6 +414,19 @@ export function SalesDashboard() {
               </button>
             ))}
           </div>
+          {current && (
+            <Button
+              variant="outline"
+              className="h-11 rounded-xl bg-card"
+              onClick={exportPdf}
+              disabled={exporting || !data}
+              title="Baixar o relatório do Dashboard em PDF"
+            >
+              {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}
+              <span className="hidden sm:inline">Exportar PDF</span>
+              <span className="sm:hidden">PDF</span>
+            </Button>
+          )}
           {current && !isAll && (
             <Button variant="outline" className="h-11 rounded-xl bg-card" onClick={() => setGoalsOpen(true)}>
               <Target className="h-4 w-4" /> Objetivos
@@ -838,4 +979,34 @@ function Sparkline({ values, className }: { values: number[]; className?: string
       <polyline points={pts} fill="none" stroke="var(--primary)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
+}
+
+/** Logo da empresa em JPEG (fundo branco) para o PDF; sem logo ou sem acesso, segue sem ela. */
+async function logoJpeg(url: string): Promise<{ bytes: Uint8Array; w: number; h: number } | null> {
+  try {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    await new Promise<void>((ok, fail) => {
+      const t = setTimeout(() => fail(new Error("tempo")), 6000);
+      img.onload = () => { clearTimeout(t); ok(); };
+      img.onerror = () => { clearTimeout(t); fail(new Error("logo")); };
+      img.src = url;
+    });
+    const scale = Math.min(1, 480 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * scale));
+    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.92));
+    if (!blob) return null;
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), w, h };
+  } catch {
+    return null;
+  }
 }
