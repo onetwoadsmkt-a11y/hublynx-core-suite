@@ -12,7 +12,8 @@ export const pipelineDashboard = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) =>
     z
       .object({
-        pipelineId: uuid.optional(),
+        // "all" (ou nada) = todos os pipelines da empresa (visão geral, padrão do Dashboard).
+        pipelineId: z.union([uuid, z.literal("all")]).optional(),
         from: z.string().optional(),
         to: z.string().optional(),
         organizationId: uuid.optional(),
@@ -53,16 +54,26 @@ export const pipelineDashboard = createServerFn({ method: "GET" })
       );
     }
     const list = base.map((p) => ({ ...p, leads: counts.get(p.id) ?? 0 }));
-    // Sem escolha salva, abre no pipeline principal (o primeiro da ordem, o mesmo da tela Pipeline).
-    const current = list.find((p) => p.id === data.pipelineId) ?? list[0] ?? null;
+    // Padrão = todos os pipelines (geral). Um pipeline escolhido (e ainda existente) filtra só ele.
+    const picked = data.pipelineId && data.pipelineId !== "all" ? list.find((p) => p.id === data.pipelineId) ?? null : null;
+    const allPipes = !picked;
+    const scope = picked ? [picked] : list;
+    const current = list.length === 0
+      ? null
+      : picked ?? { id: "all", name: "Todos os pipelines", leads: list.reduce((a, p) => a + p.leads, 0) };
 
-    const { data: stages } = current
+    const order = new Map(list.map((p, i) => [p.id, i]));
+    const { data: stageRows } = scope.length
       ? await supabase
           .from("pipeline_stages")
-          .select("id,name,color,position,is_won,is_lost")
-          .eq("pipeline_id", current.id)
+          .select("id,name,color,position,is_won,is_lost,pipeline_id")
+          .in("pipeline_id", scope.map((p) => p.id))
           .order("position")
       : { data: [] as never[] };
+    // Etapas na ordem dos pipelines e, dentro de cada um, na ordem das colunas.
+    const stages = [...((stageRows ?? []) as { pipeline_id: string; position: number }[])].sort(
+      (a, b) => (order.get(a.pipeline_id) ?? 0) - (order.get(b.pipeline_id) ?? 0) || a.position - b.position,
+    ) as typeof stageRows;
 
     const stageIds = (stages ?? []).map((s) => s.id);
 
@@ -82,10 +93,10 @@ export const pipelineDashboard = createServerFn({ method: "GET" })
     let leads: Row[] = [];
     let previousLeads: Row[] = [];
 
-    const isFirst = current && base[0] && current.id === base[0].id;
+    const isFirst = !!picked && !!base[0] && picked.id === base[0].id;
 
     const fetchRange = async (fromDay?: string, toDay?: string) => {
-      if (stageIds.length === 0) return [] as Row[];
+      if (stageIds.length === 0 && !allPipes) return [] as Row[];
       const build = () => {
         let q = scopeOrganization(
           supabase
@@ -95,9 +106,12 @@ export const pipelineDashboard = createServerFn({ method: "GET" })
             ),
           data.organizationId,
         );
-        q = isFirst
-          ? q.or(`stage_id.in.(${stageIds.join(",")}),stage_id.is.null`)
-          : q.in("stage_id", stageIds);
+        // Todos os pipelines: todos os leads da empresa (inclusive sem etapa).
+        if (!allPipes) {
+          q = isFirst
+            ? q.or(`stage_id.in.(${stageIds.join(",")}),stage_id.is.null`)
+            : q.in("stage_id", stageIds);
+        }
         if (fromDay) q = q.gte("created_at", `${fromDay}T00:00:00`);
         if (toDay) q = q.lte("created_at", `${toDay}T23:59:59`);
         return q.order("created_at", { ascending: true }).order("id", { ascending: true });
@@ -140,9 +154,20 @@ export const pipelineDashboard = createServerFn({ method: "GET" })
     }
 
     let tags: Awaited<ReturnType<typeof import("./tags.server").readPipelineTags>> = [];
-    if (current) {
+    if (picked) {
       const { readPipelineTags } = await import("./tags.server");
-      tags = await readPipelineTags(current.id);
+      tags = await readPipelineTags(picked.id);
+    } else if (list.length) {
+      // Geral: tags de todos os pipelines, uma por nome (slug).
+      const { readTagsForPipelines } = await import("./tags.server");
+      const byPipe = await readTagsForPipelines(list.map((p) => p.id));
+      const seen = new Set<string>();
+      for (const p of list) for (const t of byPipe[p.id] ?? []) {
+        const k = t.slug.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        tags.push(t);
+      }
     }
 
     // Funil por objetivo: etapas por onde cada lead do período passou (histórico da jornada)
@@ -165,14 +190,21 @@ export const pipelineDashboard = createServerFn({ method: "GET" })
       }
     }
     let goals = null as Awaited<ReturnType<typeof import("./funnel-goals.server").readFunnelGoals>> | null;
-    if (current) {
+    if (picked) {
       const { readFunnelGoals } = await import("./funnel-goals.server");
-      goals = await readFunnelGoals(current.id);
+      goals = await readFunnelGoals(picked.id);
+    } else if (list.length) {
+      // Geral: o papel de cada etapa vem dos objetivos do seu pipeline; objetivo = ganho, sem metas.
+      const { readFunnelGoals } = await import("./funnel-goals.server");
+      const { DEFAULT_GOALS } = await import("./funnel-goals");
+      const all = await Promise.all(list.map((p) => readFunnelGoals(p.id)));
+      goals = { ...DEFAULT_GOALS, stageMap: Object.assign({}, ...all.map((g) => g.stageMap)) };
     }
 
     return {
       pipelines: list,
       pipeline: current,
+      allPipelines: allPipes && list.length > 0,
       stages: stages ?? [],
       tags,
       leads,

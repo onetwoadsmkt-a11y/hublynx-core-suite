@@ -8,6 +8,7 @@ import { lazy, Suspense } from "react";
 const WeeklyChart = lazy(() => import("./WeeklyChart"));
 import { ArrowRight, CalendarRange, Filter, LayoutGrid, RefreshCw, Target } from "lucide-react";
 
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,7 +33,6 @@ const readView = (): View => {
 
 type Preset = 7 | 30 | 90 | "all" | "custom";
 const PRESET_KEY = "core_dashboard_preset";
-const PIPE_KEY = "core_dashboard_pipeline:";
 const readStored = (k: string) => {
   try { return typeof window !== "undefined" ? window.localStorage.getItem(k) : null; } catch { return null; }
 };
@@ -77,12 +77,8 @@ export function SalesDashboard() {
   const dashFn = useServerFn(pipelineDashboard);
   const { activeOrganizationId, activeOrganization, isLoading: wsLoading } = useWorkspace();
 
-  const [pickedPipeline, setPickedPipeline] = useState<string | undefined>();
-  const pipelineId = pickedPipeline ?? (activeOrganizationId ? readStored(PIPE_KEY + activeOrganizationId) ?? undefined : undefined);
-  const setPipelineId = (id: string) => {
-    setPickedPipeline(id);
-    if (activeOrganizationId) writeStored(PIPE_KEY + activeOrganizationId, id);
-  };
+  // Abre sempre na visão geral (todos os pipelines); o pipeline escolhido vale enquanto a tela está aberta.
+  const [pipelineId, setPipelineId] = useState<string>("all");
   const [preset, setPreset] = useState<Preset>(readPreset);
   const [range, setRange] = useState(() => (preset === "all" ? { from: ALL_FROM, to: isoDay(new Date()) } : presetRange(preset === "custom" ? 30 : preset)));
   const allTime = preset === "all";
@@ -98,11 +94,11 @@ export function SalesDashboard() {
 
   // Situação atual: recarrega sozinho a cada minuto e ao voltar para a aba.
   const { data, isLoading, isFetching, dataUpdatedAt, refetch } = useQuery({
-    queryKey: ["comercial-dashboard", pipelineId ?? "default", allTime ? "all" : from, allTime ? "all" : to, activeOrganizationId ?? "none"],
+    queryKey: ["comercial-dashboard", pipelineId, allTime ? "all" : from, allTime ? "all" : to, activeOrganizationId ?? "none"],
     queryFn: () =>
       dashFn({
         data: {
-          ...(pipelineId ? { pipelineId } : {}),
+          pipelineId,
           ...(allTime ? {} : { from, to }),
           ...(activeOrganizationId ? { organizationId: activeOrganizationId } : {}),
         },
@@ -115,6 +111,8 @@ export function SalesDashboard() {
 
   const pipelines = data?.pipelines ?? [];
   const current = data?.pipeline ?? null;
+  const isAll = !!data?.allPipelines;
+  const pipeName = new Map(pipelines.map((p) => [p.id, p.name]));
   const prevRange = previousRange(from, to);
   const updatedAt = dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : null;
 
@@ -254,6 +252,7 @@ export function SalesDashboard() {
         <h1 className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">Dashboard</h1>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
           <span>
+            {isAll && pipelines.length > 1 ? "Todos os pipelines · " : ""}
             {allTime ? "Situação atual · todo o período" : `${brLong(from)} a ${brLong(to)} · comparado aos ${prevRange.days} dias anteriores`}
           </span>
           {updatedAt && (
@@ -287,18 +286,21 @@ export function SalesDashboard() {
               </button>
             ))}
           </div>
-          {current && (
+          {current && !isAll && (
             <Button variant="outline" className="h-11 rounded-xl bg-card" onClick={() => setGoalsOpen(true)}>
               <Target className="h-4 w-4" /> Objetivos
             </Button>
           )}
         </div>
         {pipelines.length > 1 && (
-          <Select value={current?.id ?? ""} onValueChange={setPipelineId}>
+          <Select value={isAll ? "all" : current?.id ?? "all"} onValueChange={setPipelineId}>
             <SelectTrigger className="h-10 w-full rounded-xl bg-card sm:w-[220px]" aria-label="Pipeline">
               <SelectValue placeholder="Pipeline" />
             </SelectTrigger>
             <SelectContent>
+              <SelectItem value="all">
+                Todos os pipelines <span className="text-muted-foreground">· {pipelines.reduce((a, p) => a + p.leads, 0)}</span>
+              </SelectItem>
               {pipelines.map((p) => (
                 <SelectItem key={p.id} value={p.id}>
                   {p.name} <span className="text-muted-foreground">· {p.leads}</span>
@@ -416,7 +418,11 @@ export function SalesDashboard() {
     return (
       <div className="flex flex-col gap-4 sm:gap-5">
         {header}
-        <FunnelDashboard f={goalFunnel.cur} prev={goalFunnel.prev} onOpenGoals={() => setGoalsOpen(true)} />
+        <FunnelDashboard
+          f={goalFunnel.cur}
+          prev={goalFunnel.prev}
+          onOpenGoals={() => (isAll ? toast.info("Os objetivos são de cada pipeline: escolha um pipeline no seletor para editar.") : setGoalsOpen(true))}
+        />
         {goalsDialog}
       </div>
     );
@@ -437,7 +443,14 @@ export function SalesDashboard() {
     kind: classifyStage(s),
     agg: x.byStage.get(s.id) ?? { count: 0, total: 0, periodo: 0 },
   }));
-  const kanbanTotal = kanbanStages.reduce((acc, s) => acc + s.agg.count, 0);
+  // Visão geral com mais de um pipeline: uma faixa por pipeline (etapas diferentes não se misturam).
+  const kanbanGroups: { id: string; name: string | null; stages: typeof kanbanStages }[] = [];
+  for (const st of kanbanStages) {
+    const pid = (isAll && pipelines.length > 1 ? (st as { pipeline_id?: string }).pipeline_id : undefined) ?? "one";
+    let g = kanbanGroups.find((x) => x.id === pid);
+    if (!g) { g = { id: pid, name: pid === "one" ? null : pipeName.get(pid) ?? "Pipeline", stages: [] }; kanbanGroups.push(g); }
+    g.stages.push(st);
+  }
   const classRows = [
     { key: "hot" as const, label: "Quente", box: "bg-score-hot/10", text: "text-score-hot", bar: "bg-score-hot" },
     { key: "warm" as const, label: "Morno", box: "bg-score-warm/10", text: "text-score-warm", bar: "bg-score-warm" },
@@ -566,7 +579,7 @@ export function SalesDashboard() {
           <div>
             <h2 className="text-base font-extrabold sm:text-[17px]">Kanban agora</h2>
             <p className="mt-1 text-[13px] text-muted-foreground">
-              {x.total} leads no pipeline · {x.open.length} em aberto · {money(x.openValue)} em negociação
+              {x.total} leads {isAll && pipelines.length > 1 ? `em ${pipelines.length} pipelines` : "no pipeline"} · {x.open.length} em aberto · {money(x.openValue)} em negociação
             </p>
           </div>
           <Link to="/pipeline" className="flex items-center gap-1 text-[13px] font-bold text-emerald-700 hover:underline dark:text-emerald-400">
@@ -576,51 +589,65 @@ export function SalesDashboard() {
         {kanbanStages.length === 0 ? (
           <p className="pr-4 text-sm text-muted-foreground">Nenhuma etapa configurada.</p>
         ) : (
-          <>
-            {kanbanTotal > 0 && (
-              <div aria-hidden className="mr-4 flex h-2.5 gap-0.5 overflow-hidden rounded-full sm:mr-5 sm:h-3">
-                {kanbanStages.filter((s) => s.agg.count > 0).map((s) => (
-                  <div key={s.id} style={{ flex: s.agg.count, backgroundColor: s.color }} />
-                ))}
-              </div>
-            )}
-            <div className="flex snap-x gap-2.5 overflow-x-auto pb-1 pr-4 [scrollbar-width:none] sm:pr-5 lg:grid lg:grid-cols-[repeat(auto-fit,minmax(140px,1fr))] lg:overflow-visible">
-              {kanbanStages.map((s) => {
-                const final = s.kind === "ganho" || s.kind === "perdido" || s.kind === "nutricao";
-                return (
-                  <div
-                    key={s.id}
-                    className={cn(
-                      "w-[132px] shrink-0 snap-start rounded-xl border border-t-4 p-3 lg:w-auto",
-                      s.kind === "ganho" && "bg-primary/5",
-                      (s.kind === "perdido" || s.kind === "nutricao") && "bg-muted/50",
-                    )}
-                    style={{ borderTopColor: s.color }}
-                  >
-                    <p className="truncate text-xs font-bold text-muted-foreground" title={s.name}>{s.name}</p>
-                    <p className={cn(
-                      "mt-1 text-2xl font-extrabold tabular-nums sm:text-[26px]",
-                      s.kind === "ganho" && "text-emerald-700 dark:text-emerald-400",
-                      s.kind === "perdido" && "text-muted-foreground",
-                    )}>
-                      {s.agg.count}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {s.kind === "perdido" && x.total
-                        ? `${Math.round((s.agg.count / x.total) * 100)}% dos leads`
-                        : money(s.agg.total)}
-                    </p>
-                    <p className={cn(
-                      "mt-1.5 text-xs font-bold",
-                      final ? "font-semibold text-muted-foreground" : "text-emerald-700 dark:text-emerald-400",
-                    )}>
-                      {final ? "etapa final" : allTime ? (kanbanTotal ? `${Math.round((s.agg.count / kanbanTotal) * 100)}% do pipeline` : "—") : s.agg.periodo ? `+${s.agg.periodo} no período` : "— no período"}
-                    </p>
+          kanbanGroups.map((g) => {
+            const list = g.stages;
+            const groupTotal = list.reduce((acc, s) => acc + s.agg.count, 0);
+            return (
+              <div key={g.id} className="flex flex-col gap-2.5">
+                {g.name && (
+                  <p className="pr-4 text-[13px] font-bold sm:pr-5">
+                    {g.name}
+                    <span className="ml-2 font-medium text-muted-foreground">
+                      {groupTotal} leads · {money(list.filter((s) => !["ganho", "perdido", "nutricao"].includes(s.kind)).reduce((a, s) => a + s.agg.total, 0))} em negociação
+                    </span>
+                  </p>
+                )}
+                {groupTotal > 0 && (
+                  <div aria-hidden className="mr-4 flex h-2.5 gap-0.5 overflow-hidden rounded-full sm:mr-5 sm:h-3">
+                    {list.filter((s) => s.agg.count > 0).map((s) => (
+                      <div key={s.id} style={{ flex: s.agg.count, backgroundColor: s.color }} />
+                    ))}
                   </div>
-                );
-              })}
-            </div>
-          </>
+                )}
+                <div className="flex snap-x gap-2.5 overflow-x-auto pb-1 pr-4 [scrollbar-width:none] sm:pr-5 lg:grid lg:grid-cols-[repeat(auto-fit,minmax(140px,1fr))] lg:overflow-visible">
+                  {list.map((s) => {
+                    const final = s.kind === "ganho" || s.kind === "perdido" || s.kind === "nutricao";
+                    return (
+                      <div
+                        key={s.id}
+                        className={cn(
+                          "w-[132px] shrink-0 snap-start rounded-xl border border-t-4 p-3 lg:w-auto",
+                          s.kind === "ganho" && "bg-primary/5",
+                          (s.kind === "perdido" || s.kind === "nutricao") && "bg-muted/50",
+                        )}
+                        style={{ borderTopColor: s.color }}
+                      >
+                        <p className="truncate text-xs font-bold text-muted-foreground" title={s.name}>{s.name}</p>
+                        <p className={cn(
+                          "mt-1 text-2xl font-extrabold tabular-nums sm:text-[26px]",
+                          s.kind === "ganho" && "text-emerald-700 dark:text-emerald-400",
+                          s.kind === "perdido" && "text-muted-foreground",
+                        )}>
+                          {s.agg.count}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {s.kind === "perdido" && groupTotal
+                            ? `${Math.round((s.agg.count / groupTotal) * 100)}% dos leads`
+                            : money(s.agg.total)}
+                        </p>
+                        <p className={cn(
+                          "mt-1.5 text-xs font-bold",
+                          final ? "font-semibold text-muted-foreground" : "text-emerald-700 dark:text-emerald-400",
+                        )}>
+                          {final ? "etapa final" : allTime ? (groupTotal ? `${Math.round((s.agg.count / groupTotal) * 100)}% do pipeline` : "—") : s.agg.periodo ? `+${s.agg.periodo} no período` : "— no período"}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })
         )}
       </Panel>
 
