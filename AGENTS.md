@@ -274,3 +274,8 @@
 
 ## Novo projeto com modelo (03/12/2026)
 - `ProjectFormDialog` (só ao criar): campo "Modelo de projeto" (lista de `listProjectTemplates`, só ativos; "Sem modelo" = vazio) abaixo da Descrição, com resumo (etapas, tarefas, pessoas). Ao escolher, sugere o Prazo = Início + maior (start_offset_days + duration_days) se o prazo ainda não foi mexido. Depois do `upsert`, chama `applyTemplateToProject` (replace) — etapas, tarefas, detalhes da migração 40 e equipe; falha do modelo não desfaz o projeto (aviso para aplicar pela aba Etapas).
+
+## Exportar leads do Pipeline (08/12/2026)
+- Botão "Exportar" no cabeçalho do Pipeline → `ExportLeadsDialog`: período de entrada (mesmos presets do filtro + Personalizado De/Até, começa com o período do quadro), "Aplicar os filtros do quadro" (origem, etapa, temperatura, tags, tarefas e busca — via `applyBoardFilters`), "Separar por mês" e formato Excel/CSV, com prévia (total e leads/ganhos por mês).
+- `src/lib/pipeline/export-pipeline.ts` (puro + testes): `monthKey`/`monthLabel` (mês em português, horário local como o filtro), `leadChannel` (Meta/Google/Outra UTM/Sem rastreio), `leadSituation` (Ganho pela regra única `isWonLead`, Perdido = etapa `is_lost`), `monthlySummary` (+ TOTAL), `toCsv` (";" + BOM). Excel: aba "Resumo por mês" + "Leads"; `xlsx` carregado só na hora.
+- Exporta os leads do pipeline aberto (o que `listPipeline` já carregou). Para vários pipelines/colunas escolhidas continua o Relatório. Guia "Exportar leads do pipeline" na Central de ajuda.

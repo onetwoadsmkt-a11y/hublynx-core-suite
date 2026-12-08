@@ -117,6 +117,26 @@ export const HELP_CATEGORIES: HelpCategory[] = [
         tips: ["Os filtros ficam salvos por pipeline neste navegador. Se um lead “sumiu”, confira se não há filtro ativo."],
       },
       {
+        id: "pipeline-exportar",
+        title: "Exportar leads do pipeline (com período e filtros)",
+        summary: "Baixar os leads em Excel ou CSV, com resumo por mês.",
+        path: "/pipeline",
+        steps: [
+          { title: "Escolha o pipeline", text: "Abra o “Pipeline” e escolha o funil no seletor do topo. A exportação traz os leads deste pipeline." },
+          { title: "Filtre o quadro (opcional)", text: "Se quiser só uma parte dos leads, use “Filtros” (Etapas, Temperatura, Origem do lead, Tags, Tarefas) ou a busca antes de exportar. Eles valem na exportação quando “Aplicar os filtros do quadro” estiver marcado." },
+          { title: "Clique em “Exportar”", text: "O botão fica no topo do Pipeline, ao lado de “Filtros” (no celular, só o ícone de download)." },
+          { title: "Escolha o período de entrada", text: "Em “Período de entrada do lead”, escolha Todo o período, Hoje, Ontem, Últimos 7/30/90 dias, Este mês ou Personalizado. No Personalizado, preencha “De” e “Até” (ex.: 01/08/2026 a 30/11/2026). Conta a data em que o lead entrou; leads trazidos do Kommo usam a data original de lá." },
+          { title: "Separar por mês", text: "Deixe “Separar por mês” marcado para o Excel trazer a aba “Resumo por mês” — uma linha por mês com Leads, Vendas ganhas, Conversão, Valor ganho, Perdidos, Em aberto, Quentes/Mornos/Frios e canal (Meta, Google, Outra UTM, Sem rastreio) — e a linha TOTAL. A lista ganha a coluna Mês." },
+          { title: "Escolha o formato", text: "“Excel (.xlsx)” traz o resumo e a lista em abas. “CSV” traz só a lista, separada por ponto e vírgula (abre direto no Excel em português ou no Google Planilhas)." },
+          { title: "Confira e exporte", text: "No quadro cinza aparece quantos leads serão exportados e, mês a mês, quantos leads e ganhos. Clique em “Exportar” para baixar o arquivo." },
+        ],
+        tips: [
+          "A lista traz: data de entrada, nome, contato, etapa, Situação (Ganho, Perdido ou Em aberto), temperatura, valor, canal, origem, UTMs, tags e último contato.",
+          "Ganho segue a regra do sistema: etapa de venda ganha, lead convertido em cliente ou tag de funil “ganho”.",
+          "Para cruzar vários pipelines ou escolher as colunas, use “Relatórios”.",
+        ],
+      },
+      {
         id: "lead-novo",
         title: "Cadastrar um lead manualmente",
         summary: "Criar um card novo no funil.",

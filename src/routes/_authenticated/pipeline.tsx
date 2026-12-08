@@ -19,6 +19,7 @@ import {
   CalendarDays, GripVertical, HardDrive, LayoutTemplate, Lock, Mail, Pencil, Plus, Search, Settings, Settings2, Tags, Trash2, Webhook, Zap,
   Columns3, List,
   CheckSquare,
+  Download,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,7 @@ import {
 import { LeadCard, currency } from "@/components/pipeline/LeadCard";
 import { ActiveFilterChips, PipelineFilters, type TagOption } from "@/components/pipeline/PipelineFilters";
 import { PipelineListView } from "@/components/pipeline/PipelineListView";
+import { ExportLeadsDialog } from "@/components/pipeline/ExportLeadsDialog";
 import {
   applyBoardFilters, EMPTY_BOARD_FILTERS, leadTemperature, originOptions, type BoardFilters,
 } from "@/lib/pipeline/board-filters";
@@ -147,6 +149,7 @@ function PipelinePage() {
   const [hooksOpen, setHooksOpen] = useState(false);
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [autoTab, setAutoTab] = useState<AutomationsTab | null>(null);
   const [targetStage, setTargetStage] = useState<string | undefined>();
   const [pipeDialog, setPipeDialog] = useState<"new" | "rename" | null>(null);
@@ -596,6 +599,19 @@ function PipelinePage() {
             resultCount={filtered.length}
           />
 
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 shrink-0 sm:h-8"
+            aria-label="Exportar leads"
+            title="Exportar leads (Excel ou CSV) com período e filtros"
+            onClick={() => setExportOpen(true)}
+            disabled={!current}
+          >
+            <Download className="h-4 w-4 sm:mr-1.5" />
+            <span className="hidden sm:inline">Exportar</span>
+          </Button>
+
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className="h-9 shrink-0 sm:h-8" aria-label="Configurações">
@@ -825,6 +841,17 @@ function PipelinePage() {
         lead={editing}
         defaultStageId={targetStage}
         tags={tags}
+      />
+      <ExportLeadsDialog
+        open={exportOpen}
+        onOpenChange={setExportOpen}
+        leads={leads}
+        stages={stages}
+        pipelineName={current?.name ?? "Pipeline"}
+        wonTagSlugs={tags.filter((t) => (t as any).funnel_key === "ganho").map((t) => t.slug)}
+        boardFilters={filters}
+        search={q}
+        taskStats={taskStats}
       />
       <TagsDialog open={tagsOpen} onOpenChange={setTagsOpen} pipelineId={current?.id} />
       <StagesDialog
