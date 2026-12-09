@@ -1,3 +1,5 @@
+import { AD_CLICK_KEYS, fillAdAttribution } from "@/lib/forms/ad-click";
+
 /** Campos de lead que podem ser mapeados a partir do payload do formulário. */
 export const LEAD_FIELDS = [
   { key: "name", label: "Nome" },
@@ -192,6 +194,18 @@ export function buildLeadFromPayload(raw: unknown, fieldMap: FieldMap) {
 
   const fromUrl = utmFromUrl(out.landing_url);
   for (const [k, v] of Object.entries(fromUrl)) if (!out[k]) out[k] = v;
+
+  // Google Ads sem UTMs: gbraid/wbraid (iPhone) e gad_campaignid completam origem e campanha.
+  const extras: Record<string, string> = {};
+  for (const [path, value] of Object.entries(flat)) {
+    const leaf = norm(path.split(".").pop() ?? "");
+    for (const k of AD_CLICK_KEYS) if (leaf === norm(k) && !extras[k]) extras[k] = value;
+  }
+  const ad = fillAdAttribution({ ...extras, ...out }, out.landing_url);
+  if (ad.utm_source) out.utm_source = ad.utm_source;
+  if (ad.utm_medium) out.utm_medium = ad.utm_medium;
+  if (ad.utm_campaign) out.utm_campaign = ad.utm_campaign;
+  if (ad.gclid) out.gclid = ad.gclid;
 
   if (out.lead_score) {
     const n = Number(String(out.lead_score).replace(",", ".").replace(/[^\d.-]/g, ""));

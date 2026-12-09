@@ -76,7 +76,8 @@ function CitySelect({ stateValue, value, onChange, className }: { stateValue: st
 }
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const campaignKeys = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "gclid", "fbclid"] as const;
+// gbraid/wbraid (iPhone) e gad_* vêm do Google Ads com marcação automática; ver lib/forms/ad-click.ts.
+const campaignKeys = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "gclid", "gbraid", "wbraid", "gad_source", "gad_campaignid", "fbclid"] as const;
 
 type Attribution = {
   utm: Record<string, string>;

@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { fillAdAttribution } from "./ad-click";
 
 import {
   appearanceSchema,
@@ -173,6 +174,10 @@ const campaignSchema = z.object({
   utm_term: z.string().max(255).optional(),
   utm_content: z.string().max(255).optional(),
   gclid: z.string().max(255).optional(),
+  gbraid: z.string().max(255).optional(),
+  wbraid: z.string().max(255).optional(),
+  gad_source: z.string().max(255).optional(),
+  gad_campaignid: z.string().max(255).optional(),
   fbclid: z.string().max(255).optional(),
 });
 
@@ -318,6 +323,8 @@ export const submitPublicForm = createServerFn({ method: "POST" })
       () => null,
     );
     const dupMark = dup ? duplicateMark(dup) : null;
+    // Google Ads sem UTMs (só gclid/gbraid/gad_*): completa origem e campanha.
+    const ad = fillAdAttribution(data.utm, data.origin.landing_url);
     const { data: lead, error: leadError } = await db
       .from("leads")
       .insert({
@@ -330,12 +337,12 @@ export const submitPublicForm = createServerFn({ method: "POST" })
         city: identity("city")?.slice(0, 120) ?? null,
         state: identity("state")?.slice(0, 60) ?? null,
         source: (form.default_source as string | null) || `Formulário — ${form.name}`,
-        utm_source: data.utm.utm_source ?? null,
-        utm_medium: data.utm.utm_medium ?? null,
-        utm_campaign: data.utm.utm_campaign ?? null,
+        utm_source: ad.utm_source ?? null,
+        utm_medium: ad.utm_medium ?? null,
+        utm_campaign: ad.utm_campaign ?? null,
         utm_term: data.utm.utm_term ?? null,
         utm_content: data.utm.utm_content ?? null,
-        gclid: data.utm.gclid ?? null,
+        gclid: ad.gclid ?? null,
         fbclid: data.utm.fbclid ?? null,
         landing_url: data.origin.landing_url ?? null,
         referrer: data.origin.referrer ?? null,
@@ -347,6 +354,7 @@ export const submitPublicForm = createServerFn({ method: "POST" })
           classificacao: classification.label,
           tags_formulario: rules.tags,
           respostas,
+          ...(ad.google ? { google_ads: ad.google } : {}),
           ...(dupMark ?? {}),
         },
       })
