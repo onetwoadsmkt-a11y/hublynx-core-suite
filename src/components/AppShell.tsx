@@ -99,6 +99,7 @@ export function useNavModel() {
           items: [
             ...g.items,
             ...(canPortal ? [{ to: "/portal-clientes", label: "Portal do cliente", icon: Globe }] : []),
+            ...(org.isOrgAdmin && !org.activeOrg?.support ? [{ to: "/assinatura", label: "Assinatura", icon: CreditCard }] : []),
             ...(isAdmin
               ? [
                   { to: "/admin", label: "Central Administrativa", icon: Shield },
@@ -463,6 +464,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
 
         <SupportBanner />
+        <TrialBanner />
         <main className="app-main flex-1 overflow-y-auto">
           <div key={valuesUnlocked ? "unlocked" : "locked"} className="p-4 lg:p-8 max-w-[1600px] mx-auto w-full">
             {children}
@@ -478,6 +480,29 @@ export function AppShell({ children }: { children: ReactNode }) {
         <LeadCardHost />
         <OfflineBanner />
       </div>
+    </div>
+  );
+}
+
+/** Empresa em teste grátis: dias que faltam + atalho para assinar (só administrador da empresa). */
+function TrialBanner() {
+  const { activeOrganization } = useWorkspace();
+  const org = useOrgAccess();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  if (!activeOrganization || activeOrganization.support || activeOrganization.status !== "trial") return null;
+  if (!org.isOrgAdmin || pathname.startsWith("/assinatura")) return null;
+  const end = activeOrganization.trialExpiresAt ? Date.parse(activeOrganization.trialExpiresAt) : NaN;
+  if (!Number.isFinite(end)) return null;
+  const left = Math.max(0, Math.ceil((end - Date.now()) / 86400000));
+  const urgent = left <= 3;
+  return (
+    <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-sm lg:px-6 ${urgent ? "border-amber-300 bg-amber-50 text-amber-950" : "bg-primary/5"}`}>
+      <span>
+        <strong>Teste grátis:</strong> {left === 0 ? "termina hoje" : left === 1 ? "falta 1 dia" : `faltam ${left} dias`}. Assine para continuar sem interrupção.
+      </span>
+      <Link to="/assinatura" className="rounded-md bg-primary px-3 py-1 text-xs font-bold text-primary-foreground hover:opacity-90">
+        Assinar o Core
+      </Link>
     </div>
   );
 }

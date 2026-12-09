@@ -18,6 +18,7 @@ import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedAgendaRouteImport } from './routes/_authenticated/agenda'
 import { Route as AuthenticatedAjudaRouteImport } from './routes/_authenticated/ajuda'
 import { Route as AuthenticatedAppRouteImport } from './routes/_authenticated/app'
+import { Route as AuthenticatedAssinaturaRouteImport } from './routes/_authenticated/assinatura'
 import { Route as AuthenticatedAtendimentoRouteImport } from './routes/_authenticated/atendimento'
 import { Route as AuthenticatedClientesRouteImport } from './routes/_authenticated/clientes'
 import { Route as AuthenticatedConfiguracoesRouteImport } from './routes/_authenticated/configuracoes'
@@ -68,6 +69,7 @@ import { Route as ApiPublicSignupRouteImport } from './routes/api/public/signup'
 import { Route as AuthenticatedAppTarefasIdRouteImport } from './routes/_authenticated/app.tarefas.$id'
 import { Route as AuthenticatedConfiguracoesIntegracoesIndexRouteImport } from './routes/_authenticated/configuracoes.integracoes.index'
 import { Route as AuthenticatedConfiguracoesIntegracoesLogsRouteImport } from './routes/_authenticated/configuracoes.integracoes.logs'
+import { Route as ApiPublicBillingAsaasRouteImport } from './routes/api/public/billing/asaas'
 import { Route as ApiPublicFormAssetsSplatRouteImport } from './routes/api/public/form-assets/$'
 import { Route as ApiPublicHooksRunAutomationsRouteImport } from './routes/api/public/hooks/run-automations'
 import { Route as ApiPublicHooksRunRemindersRouteImport } from './routes/api/public/hooks/run-reminders'
@@ -118,6 +120,11 @@ const AuthenticatedAjudaRoute = AuthenticatedAjudaRouteImport.update({
 const AuthenticatedAppRoute = AuthenticatedAppRouteImport.update({
   id: '/app',
   path: '/app',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedAssinaturaRoute = AuthenticatedAssinaturaRouteImport.update({
+  id: '/assinatura',
+  path: '/assinatura',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedAtendimentoRoute =
@@ -397,6 +404,11 @@ const AuthenticatedConfiguracoesIntegracoesLogsRoute =
     path: '/integracoes/logs',
     getParentRoute: () => AuthenticatedConfiguracoesRoute,
   } as any)
+const ApiPublicBillingAsaasRoute = ApiPublicBillingAsaasRouteImport.update({
+  id: '/api/public/billing/asaas',
+  path: '/api/public/billing/asaas',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicFormAssetsSplatRoute =
   ApiPublicFormAssetsSplatRouteImport.update({
     id: '/api/public/form-assets/$',
@@ -447,6 +459,7 @@ export interface FileRoutesByFullPath {
   '/agenda': typeof AuthenticatedAgendaRoute
   '/ajuda': typeof AuthenticatedAjudaRoute
   '/app': typeof AuthenticatedAppRouteWithChildren
+  '/assinatura': typeof AuthenticatedAssinaturaRoute
   '/atendimento': typeof AuthenticatedAtendimentoRoute
   '/clientes': typeof AuthenticatedClientesRoute
   '/configuracoes': typeof AuthenticatedConfiguracoesRouteWithChildren
@@ -496,6 +509,7 @@ export interface FileRoutesByFullPath {
   '/projetos/': typeof AuthenticatedProjetosIndexRoute
   '/app/tarefas/$id': typeof AuthenticatedAppTarefasIdRoute
   '/configuracoes/integracoes/logs': typeof AuthenticatedConfiguracoesIntegracoesLogsRoute
+  '/api/public/billing/asaas': typeof ApiPublicBillingAsaasRoute
   '/api/public/form-assets/$': typeof ApiPublicFormAssetsSplatRoute
   '/api/public/hooks/run-automations': typeof ApiPublicHooksRunAutomationsRoute
   '/api/public/hooks/run-reminders': typeof ApiPublicHooksRunRemindersRoute
@@ -512,6 +526,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/agenda': typeof AuthenticatedAgendaRoute
   '/ajuda': typeof AuthenticatedAjudaRoute
+  '/assinatura': typeof AuthenticatedAssinaturaRoute
   '/atendimento': typeof AuthenticatedAtendimentoRoute
   '/clientes': typeof AuthenticatedClientesRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
@@ -560,6 +575,7 @@ export interface FileRoutesByTo {
   '/projetos': typeof AuthenticatedProjetosIndexRoute
   '/app/tarefas/$id': typeof AuthenticatedAppTarefasIdRoute
   '/configuracoes/integracoes/logs': typeof AuthenticatedConfiguracoesIntegracoesLogsRoute
+  '/api/public/billing/asaas': typeof ApiPublicBillingAsaasRoute
   '/api/public/form-assets/$': typeof ApiPublicFormAssetsSplatRoute
   '/api/public/hooks/run-automations': typeof ApiPublicHooksRunAutomationsRoute
   '/api/public/hooks/run-reminders': typeof ApiPublicHooksRunRemindersRoute
@@ -580,6 +596,7 @@ export interface FileRoutesById {
   '/_authenticated/agenda': typeof AuthenticatedAgendaRoute
   '/_authenticated/ajuda': typeof AuthenticatedAjudaRoute
   '/_authenticated/app': typeof AuthenticatedAppRouteWithChildren
+  '/_authenticated/assinatura': typeof AuthenticatedAssinaturaRoute
   '/_authenticated/atendimento': typeof AuthenticatedAtendimentoRoute
   '/_authenticated/clientes': typeof AuthenticatedClientesRoute
   '/_authenticated/configuracoes': typeof AuthenticatedConfiguracoesRouteWithChildren
@@ -629,6 +646,7 @@ export interface FileRoutesById {
   '/_authenticated/projetos/': typeof AuthenticatedProjetosIndexRoute
   '/_authenticated/app/tarefas/$id': typeof AuthenticatedAppTarefasIdRoute
   '/_authenticated/configuracoes/integracoes/logs': typeof AuthenticatedConfiguracoesIntegracoesLogsRoute
+  '/api/public/billing/asaas': typeof ApiPublicBillingAsaasRoute
   '/api/public/form-assets/$': typeof ApiPublicFormAssetsSplatRoute
   '/api/public/hooks/run-automations': typeof ApiPublicHooksRunAutomationsRoute
   '/api/public/hooks/run-reminders': typeof ApiPublicHooksRunRemindersRoute
@@ -649,6 +667,7 @@ export interface FileRouteTypes {
     | '/agenda'
     | '/ajuda'
     | '/app'
+    | '/assinatura'
     | '/atendimento'
     | '/clientes'
     | '/configuracoes'
@@ -698,6 +717,7 @@ export interface FileRouteTypes {
     | '/projetos/'
     | '/app/tarefas/$id'
     | '/configuracoes/integracoes/logs'
+    | '/api/public/billing/asaas'
     | '/api/public/form-assets/$'
     | '/api/public/hooks/run-automations'
     | '/api/public/hooks/run-reminders'
@@ -714,6 +734,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/agenda'
     | '/ajuda'
+    | '/assinatura'
     | '/atendimento'
     | '/clientes'
     | '/dashboard'
@@ -762,6 +783,7 @@ export interface FileRouteTypes {
     | '/projetos'
     | '/app/tarefas/$id'
     | '/configuracoes/integracoes/logs'
+    | '/api/public/billing/asaas'
     | '/api/public/form-assets/$'
     | '/api/public/hooks/run-automations'
     | '/api/public/hooks/run-reminders'
@@ -781,6 +803,7 @@ export interface FileRouteTypes {
     | '/_authenticated/agenda'
     | '/_authenticated/ajuda'
     | '/_authenticated/app'
+    | '/_authenticated/assinatura'
     | '/_authenticated/atendimento'
     | '/_authenticated/clientes'
     | '/_authenticated/configuracoes'
@@ -830,6 +853,7 @@ export interface FileRouteTypes {
     | '/_authenticated/projetos/'
     | '/_authenticated/app/tarefas/$id'
     | '/_authenticated/configuracoes/integracoes/logs'
+    | '/api/public/billing/asaas'
     | '/api/public/form-assets/$'
     | '/api/public/hooks/run-automations'
     | '/api/public/hooks/run-reminders'
@@ -853,6 +877,7 @@ export interface RootRouteChildren {
   PortalIndexRoute: typeof PortalIndexRoute
   ApiPublicFormsHostRoute: typeof ApiPublicFormsHostRoute
   ApiPublicSignupRoute: typeof ApiPublicSignupRoute
+  ApiPublicBillingAsaasRoute: typeof ApiPublicBillingAsaasRoute
   ApiPublicFormAssetsSplatRoute: typeof ApiPublicFormAssetsSplatRoute
   ApiPublicHooksRunAutomationsRoute: typeof ApiPublicHooksRunAutomationsRoute
   ApiPublicHooksRunRemindersRoute: typeof ApiPublicHooksRunRemindersRoute
@@ -925,6 +950,13 @@ declare module '@tanstack/react-router' {
       path: '/app'
       fullPath: '/app'
       preLoaderRoute: typeof AuthenticatedAppRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/assinatura': {
+      id: '/_authenticated/assinatura'
+      path: '/assinatura'
+      fullPath: '/assinatura'
+      preLoaderRoute: typeof AuthenticatedAssinaturaRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/atendimento': {
@@ -1277,6 +1309,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedConfiguracoesIntegracoesLogsRouteImport
       parentRoute: typeof AuthenticatedConfiguracoesRoute
     }
+    '/api/public/billing/asaas': {
+      id: '/api/public/billing/asaas'
+      path: '/api/public/billing/asaas'
+      fullPath: '/api/public/billing/asaas'
+      preLoaderRoute: typeof ApiPublicBillingAsaasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/form-assets/$': {
       id: '/api/public/form-assets/$'
       path: '/api/public/form-assets/$'
@@ -1438,6 +1477,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAgendaRoute: typeof AuthenticatedAgendaRoute
   AuthenticatedAjudaRoute: typeof AuthenticatedAjudaRoute
   AuthenticatedAppRoute: typeof AuthenticatedAppRouteWithChildren
+  AuthenticatedAssinaturaRoute: typeof AuthenticatedAssinaturaRoute
   AuthenticatedAtendimentoRoute: typeof AuthenticatedAtendimentoRoute
   AuthenticatedClientesRoute: typeof AuthenticatedClientesRoute
   AuthenticatedConfiguracoesRoute: typeof AuthenticatedConfiguracoesRouteWithChildren
@@ -1465,6 +1505,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAgendaRoute: AuthenticatedAgendaRoute,
   AuthenticatedAjudaRoute: AuthenticatedAjudaRoute,
   AuthenticatedAppRoute: AuthenticatedAppRouteWithChildren,
+  AuthenticatedAssinaturaRoute: AuthenticatedAssinaturaRoute,
   AuthenticatedAtendimentoRoute: AuthenticatedAtendimentoRoute,
   AuthenticatedClientesRoute: AuthenticatedClientesRoute,
   AuthenticatedConfiguracoesRoute: AuthenticatedConfiguracoesRouteWithChildren,
@@ -1513,6 +1554,7 @@ const rootRouteChildren: RootRouteChildren = {
   PortalIndexRoute: PortalIndexRoute,
   ApiPublicFormsHostRoute: ApiPublicFormsHostRoute,
   ApiPublicSignupRoute: ApiPublicSignupRoute,
+  ApiPublicBillingAsaasRoute: ApiPublicBillingAsaasRoute,
   ApiPublicFormAssetsSplatRoute: ApiPublicFormAssetsSplatRoute,
   ApiPublicHooksRunAutomationsRoute: ApiPublicHooksRunAutomationsRoute,
   ApiPublicHooksRunRemindersRoute: ApiPublicHooksRunRemindersRoute,

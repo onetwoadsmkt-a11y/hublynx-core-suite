@@ -73,6 +73,24 @@ export const HELP_CATEGORIES: HelpCategory[] = [
         tips: ["Se algum item do menu não aparece para você, a empresa não tem aquele módulo ou o seu acesso não inclui aquela área. Fale com o administrador da empresa."],
       },
       {
+        id: "assinatura",
+        title: "Assinar o Core (planos e pagamento)",
+        summary: "Escolher o plano mensal ou anual e pagar por Pix, boleto ou cartão.",
+        path: "/assinatura",
+        steps: [
+          { title: "Abra a assinatura", text: "No menu, Administração › Assinatura (só o administrador da empresa vê). Durante o teste grátis, a faixa no topo mostra quantos dias faltam e tem o botão “Assinar o Core”." },
+          { title: "Escolha o plano", text: "Mensal (R$ 169,90 por mês) ou Anual (R$ 1.699,00 por ano, equivalente a 2 meses grátis)." },
+          { title: "Preencha os dados da cobrança", text: "Nome ou razão social, CPF ou CNPJ, e-mail para a fatura e, se quiser, o WhatsApp. Clique em “Assinar”." },
+          { title: "Pague a fatura", text: "Clique em “Abrir a fatura” e pague por Pix, boleto ou cartão. Pago no cartão, as próximas cobranças ficam automáticas no mesmo cartão; no Pix ou boleto, a fatura chega por e-mail a cada vencimento." },
+          { title: "Pronto", text: "A página atualiza sozinha quando o pagamento entra e a assinatura fica ativa. Pix e cartão confirmam em minutos; boleto leva até 3 dias úteis." },
+        ],
+        tips: [
+          "Se o teste acabar antes do pagamento, seus dados continuam guardados: a tela de assinar continua aberta para o administrador.",
+          "Fatura atrasada: o acesso continua por 7 dias depois do vencimento; depois disso fica pausado até o pagamento.",
+          "Para trocar entre mensal e anual com a assinatura já ativa, fale com o suporte do Core pelo WhatsApp.",
+        ],
+      },
+      {
         id: "dashboard-pdf",
         title: "Exportar o Dashboard em PDF",
         summary: "Baixar o relatório de métricas com os números da tela, nas cores da empresa.",

@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { effectiveModules } from "./access-rules";
+import { billingBlocked, type BillingState } from "@/lib/billing/plans";
 import { trialHasExpired } from "./trial-rules";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
@@ -142,8 +143,21 @@ export const getMyOrgAccess = createServerFn({ method: "GET" })
       .in("organization_id", orgIds);
 
     if (orgModError || permError) throw new Error("Não foi possível carregar permissões da empresa.");
+    // Cobrança pelo Asaas (migração 41): atraso além da tolerância ou assinatura cancelada após o
+    // período pago bloqueia o acesso (status "billing"); sem a migração, nada muda.
+    const billingByOrg = new Map<string, BillingState>();
+    try {
+      const { data: subs, error: subErr } = await reader
+        .from("subscriptions")
+        .select("organization_id, billing_status, current_period_end, asaas_subscription_id")
+        .in("organization_id", orgIds);
+      if (!subErr) for (const s of (subs ?? []) as any[]) billingByOrg.set(s.organization_id, s);
+    } catch {
+      /* sem as colunas de cobrança */
+    }
     const organizations: OrgSummary[] = orgRows.map((o) => {
-      const status = o.status === "trial" && trialHasExpired(o.trial_expires_at) ? "expired" : o.status;
+      const base = o.status === "trial" && trialHasExpired(o.trial_expires_at) ? "expired" : o.status;
+      const status = base === "active" && billingBlocked(billingByOrg.get(o.id)) ? "billing" : base;
       const role = roleByOrg.get(o.id) ?? "user";
       const isOrgAdmin = role === "super_admin" || role === "org_admin";
       const enabled = ((orgModules ?? []) as any[])

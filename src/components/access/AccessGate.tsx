@@ -18,7 +18,26 @@ export function AccessGate({ children }: { children: ReactNode }) {
     return <Navigate to="/portal" replace />;
   }
   if (!org.activeOrg) return <Denied title="Aguardando liberação de acesso" />;
-  if (org.activeOrg.status === "expired") return <Denied title="Seu teste de 14 dias terminou" />;
+  // A página de assinatura abre sempre: é por ela que a empresa volta a ter acesso.
+  if (pathname === "/assinatura" || pathname.startsWith("/assinatura/")) return <>{children}</>;
+  if (org.activeOrg.status === "expired") {
+    return (
+      <Subscribe
+        title="Seu teste grátis de 14 dias terminou"
+        text="Seus dados continuam guardados. Assine o Core para voltar a usar agora mesmo."
+        isAdmin={org.isOrgAdmin}
+      />
+    );
+  }
+  if (org.activeOrg.status === "billing") {
+    return (
+      <Subscribe
+        title="Assinatura com pagamento pendente"
+        text="O acesso foi pausado porque a fatura não foi paga. Seus dados continuam guardados; pague a fatura para liberar na hora."
+        isAdmin={org.isOrgAdmin}
+      />
+    );
+  }
   if (org.activeOrg.status !== "active" && org.activeOrg.status !== "trial") return <Denied title="Acesso da empresa suspenso" />;
   // Equipe de projeto: só o módulo Projetos (e as tarefas designadas a ela).
   if (isProjectOnlyAccess(org) && !projectOnlyAllows(pathname)) {
@@ -31,6 +50,27 @@ export function AccessGate({ children }: { children: ReactNode }) {
   const orgModule = orgModuleForPath(pathname);
   if (orgModule && !org.hasModule(orgModule)) return <Denied title={`${ORG_MODULE_LABELS[orgModule]} não está liberado para sua conta`} />;
   return <>{children}</>;
+}
+
+function Subscribe({ title, text, isAdmin }: { title: string; text: string; isAdmin: boolean }) {
+  return (
+    <div className="flex min-h-[60vh] items-center justify-center p-4">
+      <div className="max-w-md rounded-2xl border bg-card p-8 text-center">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
+          <Lock className="h-6 w-6 text-primary" />
+        </div>
+        <h2 className="text-lg font-semibold">{title}</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {isAdmin ? text : "Peça ao administrador da sua empresa para regularizar a assinatura do Core."}
+        </p>
+        {isAdmin && (
+          <Button asChild size="lg" className="mt-5">
+            <Link to="/assinatura">Ver planos e assinar</Link>
+          </Button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function Denied({ title }: { title: string }) {
