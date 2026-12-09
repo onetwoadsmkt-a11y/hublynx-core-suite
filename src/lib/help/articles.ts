@@ -81,11 +81,14 @@ export const HELP_CATEGORIES: HelpCategory[] = [
           { title: "Escolha o pipeline", text: "No seletor do topo, deixe “Todos os pipelines” para o relatório geral ou escolha um pipeline específico." },
           { title: "Escolha o período", text: "Use 7 dias, 30 dias, 90 dias, Tudo ou Personalizado. O PDF traz o mesmo período e a comparação com o período anterior." },
           { title: "Clique em “Exportar PDF”", text: "O botão fica no topo do Dashboard, ao lado de Padrão/Funil (no celular aparece como “PDF”). O arquivo é baixado na hora." },
-          { title: "O que vem no PDF", text: "Indicadores (leads, conversão, negócios ganhos, em negociação), Evolução das 12 semanas, Funil de conversão, Kanban agora (uma faixa por pipeline na visão geral), Por tag, Classificação dos leads e Origem dos leads, com data e hora em que foi gerado." },
+          { title: "O que vem no PDF", text: "Página 1: indicadores, Evolução das 12 semanas e Funil de conversão. Depois: Análise do período (frases automáticas do que está bom e do que precisa de atenção) e Funil por objetivo (visão Funil). Em seguida, Kanban agora, Por tag, Classificação e Origem." },
+          { title: "Tempos e atendimento", text: "“Tempo nas etapas” mostra, por etapa, quantos leads estão nela, há quanto tempo estão parados (média e o mais antigo), quantos estão há 7 dias ou mais e quanto tempo os leads costumam ficar até sair. “Tempo até o 1º atendimento” mede da entrada do lead até a primeira ação de uma pessoa da equipe (mover etapa, anotação, agendamento, e-mail) — automações não contam." },
+          { title: "Listas de leads", text: "Desempenho por responsável, Classificação × resultado, Vendas ganhas (com a jornada de etapas e quantos dias levou), Leads quentes em aberto (última atividade em vermelho quando passa de 3 dias), Leads parados há 7 dias ou mais e Leads perdidos (de qual etapa saíram). Cada lista mostra até 40 leads, com o total no título." },
         ],
         tips: [
           "As cores e a logo seguem Configurações › Aparência da empresa.",
           "Com “ocultar valores” ligado, os valores em R$ também saem ocultos no PDF.",
+          "Leads trazidos do Kommo ficam fora do tempo de atendimento (o histórico deles não veio de lá).",
         ],
       },
       {

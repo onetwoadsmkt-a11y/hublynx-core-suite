@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { leadScoreTone } from "@/components/pipeline/LeadCard";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { useBrandPalette } from "@/hooks/useBrandPalette";
+import { dashboardReportData } from "@/lib/dashboard/report.functions";
 import { pipelineDashboard } from "@/lib/pipeline/dashboard.functions";
 import { classifyStage, computeFunnel, countByTag } from "@/lib/pipeline/funnel";
 import { maskBRL, useValuesUnlocked } from "@/lib/security/value-lock";
@@ -79,6 +80,7 @@ export function SalesDashboard() {
   const { activeOrganizationId, activeOrganization, brand, isLoading: wsLoading } = useWorkspace();
   const palette = useBrandPalette();
   const [exporting, setExporting] = useState(false);
+  const fetchReport = useServerFn(dashboardReportData);
 
   // Abre sempre na visão geral (todos os pipelines); o pipeline escolhido vale enquanto a tela está aberta.
   const [pipelineId, setPipelineId] = useState<string>("all");
@@ -258,6 +260,17 @@ export function SalesDashboard() {
       }
       const hotRate = pct1(x.classes.hot.won, x.classes.hot.n);
       const coldRate = pct1(x.classes.cold.won, x.classes.cold.n);
+      // Relatório completo: histórico da jornada, tempos, listas de leads e análise.
+      const report = await buildReportSection({
+        fetchReport, organizationId: activeOrganizationId ?? undefined, stages: x.stages, isAll, pipeName,
+        tags: data.tags ?? [], from: allTime ? null : from, to: allTime ? null : to, money, palettePrimary: palette.primary,
+        metrics: { leads: x.m.leads, prevLeads: allTime ? null : x.prev.leads, conv: x.conv / 100, prevConv: allTime ? null : x.prevConv / 100, bestSource: x.sourceRows.length > 1 ? x.bestSource : null, allTime },
+        goal: goalFunnel.cur,
+        goalTitle: isAll ? "Funil por objetivo (todos os pipelines)" : "Funil por objetivo",
+      }).catch((e) => {
+        toast.warning(`Relatório gerado sem a parte detalhada: ${(e as Error).message}`);
+        return null;
+      });
       const model = {
         orgName: activeOrganization?.name ?? "Empresa",
         periodText: allTime ? "Situação atual · todo o período" : `${brLong(from)} a ${brLong(to)} · comparado aos ${prevRange.days} dias anteriores`,
@@ -344,6 +357,7 @@ export function SalesDashboard() {
             : undefined,
         },
         sources: { rows: x.sourceRows.map((s) => ({ name: s.name, n: s.n, conv: fmtPct(s.conv), best: s.name === x.bestSource })) },
+        report,
       };
       const logo = brand?.logoUrl ? await logoJpeg(brand.logoUrl) : null;
       const bytes = buildDashboardPdf(model, { primary: safeHex(palette.primary, "#00D084"), ink: safeHex(palette.ink, "#0a2557"), logo });
@@ -1009,4 +1023,90 @@ async function logoJpeg(url: string): Promise<{ bytes: Uint8Array; w: number; h:
   } catch {
     return null;
   }
+}
+
+/** Parte detalhada do PDF: busca o histórico só no clique e monta análise, tempos e listas. */
+async function buildReportSection(o: {
+  fetchReport: (a: { data: { organizationId?: string; stageIds: string[]; includeNoStage?: boolean } }) => Promise<any>;
+  organizationId?: string;
+  stages: { id: string; name: string; color?: string | null; is_won?: boolean | null; is_lost?: boolean | null; pipeline_id?: string | null }[];
+  isAll: boolean;
+  pipeName: Map<string, string>;
+  tags: { slug: string; funnel_key?: string | null }[];
+  from: string | null;
+  to: string | null;
+  money: (v: number) => string;
+  palettePrimary: string;
+  metrics: { leads: number; prevLeads: number | null; conv: number; prevConv: number | null; bestSource?: string | null; allTime: boolean };
+  goal: { steps: { label: string; count: number; pctOfTotal: number; passFromPrev: number | null; target: number | null; belowTarget: boolean; key: string }[]; exits: Record<string, number>; objective: { label: string }; worst: { from: string; to: string; pass: number } | null; total: number };
+  goalTitle: string;
+}) {
+  const { analyzeReport, buildInsights, fmtDuration } = await import("@/lib/dashboard/report-analysis");
+  const { safeHex } = await import("@/lib/dashboard/dashboard-pdf");
+  const raw = await o.fetchReport({ data: { organizationId: o.organizationId, stageIds: o.stages.map((s) => s.id), includeNoStage: o.isAll } });
+  const kind = (s: (typeof o.stages)[number]) => {
+    const k = classifyStage(s as never);
+    return k === "ganho" || k === "perdido" || k === "nutricao" ? k : ("aberta" as const);
+  };
+  const stages = o.stages.map((s) => ({
+    id: s.id, name: s.name, color: safeHex(s.color, "#94A3B8"), kind: kind(s),
+    pipeline: o.isAll && o.pipeName.size > 1 && s.pipeline_id ? o.pipeName.get(s.pipeline_id) ?? null : null,
+  }));
+  const wonTagSlugs = new Set(o.tags.filter((t) => t.funnel_key === "ganho").map((t) => t.slug.toLowerCase()));
+  const a = analyzeReport({
+    stages, leads: raw.leads ?? [], events: raw.events ?? [], people: raw.people ?? {}, wonTagSlugs,
+    from: o.from ? new Date(`${o.from}T00:00:00-03:00`) : null,
+    to: o.to ? new Date(new Date(`${o.to}T00:00:00-03:00`).getTime() + 86400000) : null,
+  });
+  const DAY = 86400000;
+  const pct = (v: number) => `${(v * 100).toFixed(1).replace(".", ",")}%`;
+  const LIMIT = 40;
+  const goal = o.goal.total > 0 ? {
+    title: o.goalTitle,
+    objective: o.goal.objective.label,
+    steps: o.goal.steps.map((st) => ({ label: st.label, count: st.count, pct: Math.round(st.pctOfTotal), pass: st.passFromPrev == null ? null : Math.round(st.passFromPrev), target: st.target, below: st.belowTarget })),
+    exits: [["perdido", "Perdidos"], ["noshow", "No-show"], ["nutricao", "Nutrição"]].map(([k, label]) => ({ label: label!, count: o.goal.exits[k!] ?? 0 })),
+    worst: o.goal.worst
+      ? `${o.goal.steps.find((s) => s.key === o.goal.worst!.from)?.label ?? o.goal.worst.from} > ${o.goal.steps.find((s) => s.key === o.goal.worst!.to)?.label ?? o.goal.worst.to} (${Math.round(o.goal.worst.pass)}% passam)`
+      : undefined,
+  } : null;
+  const TEMP_COLOR: Record<string, string> = { quente: "#E0452E", morno: "#D98A12", frio: "#4A6A86", nutricao: "#7C4DCC" };
+  return {
+    insights: buildInsights(a, o.metrics),
+    goal,
+    stageTimes: a.stageRows.map((s) => ({
+      name: s.name, pipeline: s.pipeline, color: s.color ?? "#94A3B8", kind: s.kind, now: s.now,
+      stuckAvg: s.kind === "aberta" ? fmtDuration(s.stuckAvg) : "—", stuckMax: s.kind === "aberta" ? fmtDuration(s.stuckMax) : "—",
+      stuck7: s.stuck7, stayAvg: fmtDuration(s.stayAvg), stayMedian: fmtDuration(s.stayMedian), passages: s.passages,
+      stuckDays: (s.stuckAvg ?? 0) / DAY,
+    })),
+    response: {
+      avg: fmtDuration(a.response.avg), median: fmtDuration(a.response.median),
+      within1h: a.response.within1h == null ? "—" : pct(a.response.within1h),
+      considered: a.response.considered, answered: a.response.answered, waiting: a.response.waiting,
+      oldest: fmtDuration(a.response.oldestWaiting), dist: a.response.dist,
+    },
+    people: a.people.map((p) => ({ name: p.name, leads: p.leads, won: p.won, conv: pct(p.conv), wonValue: o.money(p.wonValue), resp: fmtDuration(p.respAvg), hotOpen: p.hotOpen, stuck: p.stuck })),
+    temps: a.temps.map((t) => ({ label: t.label, color: TEMP_COLOR[t.key] ?? o.palettePrimary, n: t.n, won: t.won, conv: t.n ? pct(t.won / t.n) : "—", wonValue: o.money(t.wonValue) })),
+    won: {
+      total: a.wonRows.length,
+      value: o.money(a.wonRows.reduce((s, w) => s + w.value, 0)),
+      avgDays: fmtDuration(a.wonAvgDays == null ? null : a.wonAvgDays * DAY),
+      rows: a.wonRows.slice(0, LIMIT).map((w) => [w.company ? `${w.name} · ${w.company}` : w.name, o.money(w.value), w.source, w.temp, w.created, w.wonAt, w.daysToWin == null ? "—" : String(Math.round(w.daysToWin)), w.person, w.journey]),
+    },
+    hot: {
+      total: a.hotOpen.length,
+      idle: a.hotOpen.slice(0, LIMIT).map((h) => h.lastActivity == null || h.lastActivity > 3 * DAY),
+      rows: a.hotOpen.slice(0, LIMIT).map((h) => [h.company ? `${h.name} · ${h.company}` : h.name, h.stage, fmtDuration(h.inStage), h.lastActivity == null ? "sem registro" : `há ${fmtDuration(h.lastActivity)}`, o.money(h.value), h.source, h.person]),
+    },
+    stuck: {
+      total: a.stuck.length,
+      rows: a.stuck.slice(0, LIMIT).map((h) => [h.company ? `${h.name} · ${h.company}` : h.name, h.stage, fmtDuration(h.inStage), h.lastActivity == null ? "sem registro" : `há ${fmtDuration(h.lastActivity)}`, h.temp, o.money(h.value), h.person]),
+    },
+    lost: {
+      total: a.lost.length,
+      byStage: a.lostByStage.slice(0, 3).map((x) => `${x.name}: ${x.n}`).join(" · "),
+      rows: a.lost.slice(0, LIMIT).map((l) => [l.name, l.from, l.at, String(Math.round(l.days)), l.temp, l.source, l.person]),
+    },
+  };
 }

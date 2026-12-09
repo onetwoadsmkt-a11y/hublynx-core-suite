@@ -18,6 +18,7 @@ export type DashPdfModel = {
   evolution: { subtitle: string; weeks: { label: string; leads: number; ganhos: number }[] };
   funnel: { label: string; value: number }[];
   conversion: string;
+  report?: DashPdfReport | null;
   kanban: {
     subtitle: string;
     groups: {
@@ -29,6 +30,26 @@ export type DashPdfModel = {
   tags: { subtitle: string; rows: { name: string; color: string; count: number; pct: number }[]; empty?: string };
   classes: { subtitle: string; rows: { label: string; color: string; n: number; won: number }[]; note?: string };
   sources: { rows: { name: string; n: number; conv: string; best: boolean }[] };
+};
+
+/** Relatório completo (opcional): análise, funil por objetivo, tempos e listas de leads. */
+export type DashPdfReport = {
+  insights: { tone: "good" | "warn" | "bad" | "info"; text: string }[];
+  goal?: {
+    title: string;
+    steps: { label: string; count: number; pct: number; pass: number | null; target: number | null; below: boolean }[];
+    exits: { label: string; count: number }[];
+    objective: string;
+    worst?: string;
+  } | null;
+  stageTimes: { name: string; pipeline: string | null; color: string; kind: string; now: number; stuckAvg: string; stuckMax: string; stuck7: number; stayAvg: string; stayMedian: string; passages: number; stuckDays: number }[];
+  response: { avg: string; median: string; within1h: string; considered: number; answered: number; waiting: number; oldest: string; dist: { label: string; n: number }[] };
+  people: { name: string; leads: number; won: number; conv: string; wonValue: string; resp: string; hotOpen: number; stuck: number }[];
+  temps: { label: string; color: string; n: number; won: number; conv: string; wonValue: string }[];
+  won: { rows: string[][]; total: number; avgDays: string; value: string };
+  hot: { rows: string[][]; total: number; idle: boolean[] };
+  stuck: { rows: string[][]; total: number };
+  lost: { rows: string[][]; total: number; byStage: string };
 };
 
 export type DashPdfBrand = { primary: string; ink: string; logo?: { bytes: Uint8Array; w: number; h: number } | null };
@@ -176,6 +197,98 @@ export function buildDashboardPdf(model: DashPdfModel, brand: DashPdfBrand): Uin
     y += h + GAP;
   }
 
+  const R = model.report;
+  const section = (t: string, sub: string | undefined, need: number) => {
+    ensure(need + 34);
+    pdf.text(t, M, y + 12, { size: 13, bold: true, color: INK });
+    pdf.rect(M, y + 17, 26, 2.5, { fill: P, r: 1.25 });
+    if (sub) pdf.text(sub, M + W, y + 12, { size: 8.5, color: MUTED, align: "right", maxWidth: W - textWidth(t, 13, true) - 30 });
+    y += 30;
+  };
+  type Col = { label: string; w: number; align?: "left" | "right" | "center"; bold?: boolean };
+  const table = (cols: Col[], rows: string[][], opts: { color?: (r: number, c: number) => string | undefined; empty?: string } = {}) => {
+    const total = cols.reduce((a, c) => a + c.w, 0);
+    const xs: number[] = [];
+    let acc = M;
+    for (const c of cols) { xs.push(acc); acc += (c.w / total) * W; }
+    const widths = cols.map((c) => (c.w / total) * W);
+    const head = () => {
+      pdf.rect(M, y, W, 18, { fill: D, r: 5 });
+      cols.forEach((c, i) => {
+        const tx = c.align === "right" ? xs[i]! + widths[i]! - 7 : c.align === "center" ? xs[i]! + widths[i]! / 2 : xs[i]! + 7;
+        pdf.text(c.label, tx, y + 12, { size: 7.3, bold: true, color: onD, align: c.align, maxWidth: widths[i]! - 10 });
+      });
+      y += 20;
+    };
+    if (!rows.length) { pdf.text(opts.empty ?? "Nenhum registro.", M + 4, y + 10, { size: 9, color: MUTED }); y += 20 + GAP; return; }
+    ensure(40);
+    head();
+    rows.forEach((r, ri) => {
+      if (y + 16 > pdf.height - M - 14) { pdf.addPage(); y = M; pageHeader(); head(); }
+      if (ri % 2 === 1) pdf.rect(M, y, W, 16, { fill: "#F7F9F9" });
+      r.forEach((cell, i) => {
+        const c = cols[i]!;
+        const tx = c.align === "right" ? xs[i]! + widths[i]! - 7 : c.align === "center" ? xs[i]! + widths[i]! / 2 : xs[i]! + 7;
+        pdf.text(cell, tx, y + 11, { size: 7.8, bold: !!c.bold, color: opts.color?.(ri, i) ?? INK, align: c.align, maxWidth: widths[i]! - 10 });
+      });
+      y += 16;
+    });
+    y += GAP;
+  };
+
+  if (R) {
+    // Análise: começa em página nova (resumo executivo).
+    pdf.addPage(); y = M; pageHeader();
+    section("Análise do período", "Leitura automática dos números deste relatório", 40);
+    const toneColor = { good: UP, warn: "#D97706", bad: DOWN, info: MUTED } as const;
+    const colW = (W - GAP) / 2;
+    const half = Math.ceil(R.insights.length / 2);
+    const startY = y;
+    let maxY = y;
+    R.insights.forEach((ins, i) => {
+      const col = i < half ? 0 : 1;
+      if (i === half) y = startY;
+      const x = M + col * (colW + GAP);
+      const lines = wrapLines(ins.text, 9, colW - 30);
+      const h = 12 + lines.length * 12;
+      pdf.rect(x, y, colW, h, { fill: mix(toneColor[ins.tone], "#FFFFFF", 0.93), r: 7 });
+      pdf.rect(x, y, 4, h, { fill: toneColor[ins.tone], r: 2 });
+      lines.forEach((ln, li) => pdf.text(ln, x + 14, y + 15 + li * 12, { size: 9, color: INK }));
+      y += h + 6;
+      maxY = Math.max(maxY, y);
+    });
+    y = maxY + GAP;
+
+    if (R.goal && R.goal.steps.length) {
+      const g = R.goal;
+      section(g.title, `Objetivo: ${g.objective}`, 60 + g.steps.length * 22);
+      const lw = 150, nw = 150;
+      const bw = W - lw - nw;
+      const top = g.steps[0]!.count || 1;
+      g.steps.forEach((st, i) => {
+        const fill = mix(P, D, Math.min(0.6, (i / Math.max(1, g.steps.length - 1)) * 0.6));
+        pdf.text(st.label, M, y + 12, { size: 9, bold: true, color: INK, maxWidth: lw - 10 });
+        const w = Math.max(st.count ? 4 : 0, (st.count / top) * bw);
+        pdf.rect(M + lw, y + 2, bw, 15, { fill: SOFT, r: 4 });
+        pdf.rect(M + lw, y + 2, w, 15, { fill, r: 4 });
+        const label = `${st.count}`;
+        const inside = w > textWidth(label, 8.5, true) + 12;
+        pdf.text(label, inside ? M + lw + w - 6 : M + lw + w + 5, y + 12.5, { size: 8.5, bold: true, color: inside ? onColor(fill) : INK, align: inside ? "right" : "left" });
+        const info = `${st.pct}% do total${st.pass != null ? ` · ${st.pass}% passaram` : ""}${st.target != null ? ` · meta ${st.target}` : ""}`;
+        pdf.text(info, M + W, y + 12.5, { size: 8, color: st.below ? DOWN : MUTED, align: "right", maxWidth: nw - 8 });
+        y += 22;
+      });
+      const ex = g.exits.filter((e) => e.count > 0).map((e) => `${e.label}: ${e.count}`).join("   ·   ");
+      if (ex || g.worst) {
+        pdf.text([ex && `Saídas — ${ex}`, g.worst && `Gargalo: ${g.worst}`].filter(Boolean).join("      "), M, y + 10, { size: 8.5, color: MUTED, maxWidth: W });
+        y += 18;
+      }
+      y += GAP;
+    }
+    // O restante da visão padrão segue em página nova.
+    pdf.addPage(); y = M; pageHeader();
+  }
+
   /* ---------- Kanban agora ---------- */
   {
     const perRow = 8;
@@ -297,6 +410,134 @@ export function buildDashboardPdf(model: DashPdfModel, brand: DashPdfBrand): Uin
     y += h + GAP;
   }
 
+  if (R) {
+    /* ---------- Tempo nas etapas ---------- */
+    section("Tempo nas etapas", "Parado agora = leads em aberto, desde a entrada na etapa · Passagem = quanto ficaram até sair (saídas no período)", 120);
+    const maxStuck = Math.max(1, ...R.stageTimes.map((s) => s.stuckDays));
+    table(
+      [
+        { label: "Etapa", w: 2.4, bold: true }, { label: "Pipeline", w: 1.6 }, { label: "Leads agora", w: 0.9, align: "right" },
+        { label: "Parado agora (média)", w: 1.4, align: "right" }, { label: "Mais antigo", w: 1, align: "right" }, { label: "Há 7+ dias", w: 0.9, align: "right" },
+        { label: "Passagem média", w: 1.2, align: "right" }, { label: "Mediana", w: 0.9, align: "right" }, { label: "Saídas", w: 0.8, align: "right" },
+      ],
+      R.stageTimes.map((s) => [s.name, s.pipeline ?? "—", String(s.now), s.stuckAvg, s.stuckMax, s.kind === "aberta" ? String(s.stuck7) : "—", s.stayAvg, s.stayMedian, String(s.passages)]),
+      { color: (ri, ci) => (ci === 3 && R.stageTimes[ri]!.stuckDays >= 7 ? DOWN : ci === 3 && R.stageTimes[ri]!.stuckDays >= 3 ? "#B45309" : ci === 5 && R.stageTimes[ri]!.stuck7 > 0 ? DOWN : undefined) },
+    );
+    // Barras: dias parados por etapa (só etapas em aberto com leads).
+    const bars = R.stageTimes.filter((s) => s.kind === "aberta" && s.now > 0);
+    if (bars.length) {
+      ensure(30 + bars.length * 15);
+      pdf.text("Dias parados em média (etapas em aberto)", M, y + 8, { size: 9, bold: true, color: INK });
+      y += 16;
+      for (const s of bars) {
+        if (y + 15 > pdf.height - M - 14) { pdf.addPage(); y = M; pageHeader(); }
+        pdf.text(fitText(`${s.name}${s.pipeline ? ` · ${s.pipeline}` : ""}`, 8, false, 200), M, y + 9, { size: 8, color: INK });
+        const bw = W - 280;
+        pdf.rect(M + 210, y + 2, bw, 9, { fill: SOFT, r: 3 });
+        const w = Math.max(2, (s.stuckDays / maxStuck) * bw);
+        pdf.rect(M + 210, y + 2, w, 9, { fill: s.stuckDays >= 7 ? DOWN : s.stuckDays >= 3 ? "#F59E0B" : P, r: 3 });
+        pdf.text(s.stuckAvg, M + W, y + 9.5, { size: 8, bold: true, color: INK, align: "right" });
+        y += 15;
+      }
+      y += GAP;
+    }
+
+    /* ---------- Atendimento ---------- */
+    section("Tempo até o 1º atendimento", "Da entrada do lead até a primeira ação de uma pessoa da equipe (mover etapa, anotação, agendamento, e-mail)", 120);
+    {
+      const r = R.response;
+      const cards = [
+        ["Média", r.avg], ["Mediana", r.median], ["Atendidos em até 1 h", r.within1h],
+        ["Sem atendimento", `${r.waiting}${r.waiting ? ` · mais antigo ${r.oldest}` : ""}`],
+      ];
+      const cw = (W - GAP * 3) / 4;
+      cards.forEach(([l, v], i) => {
+        const x = M + i * (cw + GAP);
+        const bad = i === 3 && r.waiting > 0;
+        pdf.rect(x, y, cw, 46, { fill: bad ? mix(DOWN, "#FFFFFF", 0.92) : "#FFFFFF", stroke: BORDER, r: 8 });
+        pdf.text(l!, x + 10, y + 15, { size: 8, bold: true, color: bad ? DOWN : MUTED });
+        pdf.text(v!, x + 10, y + 35, { size: 14, bold: true, color: bad ? DOWN : INK, maxWidth: cw - 20 });
+      });
+      y += 54;
+      const tot = r.dist.reduce((a, d) => a + d.n, 0);
+      const colors = [P, mix(P, "#FFFFFF", 0.45), "#F2C14E", "#F59E0B", DOWN, "#94A3B8"];
+      if (tot > 0) {
+        let bx = M;
+        const live = r.dist.map((d, i) => ({ ...d, c: colors[i]! })).filter((d) => d.n > 0);
+        const bw = W - 2 * (live.length - 1);
+        for (const d of live) { const w = (d.n / tot) * bw; pdf.rect(bx, y, w, 9, { fill: d.c, r: w > 9 ? 4 : 0 }); bx += w + 2; }
+        y += 16;
+        const lw = W / r.dist.length;
+        r.dist.forEach((d, i) => {
+          pdf.rect(M + i * lw, y + 1, 7, 7, { fill: colors[i]!, r: 2 });
+          pdf.text(`${d.label}: ${d.n} (${Math.round((d.n / tot) * 100)}%)`, M + i * lw + 11, y + 7.5, { size: 7.8, color: INK, maxWidth: lw - 14 });
+        });
+        y += 18;
+      }
+      pdf.text(`Considerados ${r.considered} leads do período (os trazidos do Kommo ficam de fora: o histórico deles não veio de lá).`, M, y + 6, { size: 7.5, color: MUTED });
+      y += 14 + GAP;
+    }
+
+    /* ---------- Equipe ---------- */
+    section("Desempenho por responsável", "Leads do período por quem cuida (responsável; sem ele, quem criou)", 80);
+    table(
+      [
+        { label: "Responsável", w: 2.2, bold: true }, { label: "Leads", w: 0.8, align: "right" }, { label: "Ganhos", w: 0.8, align: "right" },
+        { label: "Conversão", w: 0.9, align: "right" }, { label: "Valor ganho", w: 1.2, align: "right" }, { label: "1º atendimento", w: 1.2, align: "right" },
+        { label: "Quentes em aberto", w: 1.2, align: "right" }, { label: "Parados 7+ dias", w: 1.1, align: "right" },
+      ],
+      R.people.map((p) => [p.name, String(p.leads), String(p.won), p.conv, p.wonValue, p.resp, String(p.hotOpen), String(p.stuck)]),
+      { empty: "Sem leads no período." },
+    );
+
+    /* ---------- Classificação × resultado ---------- */
+    section("Classificação dos leads × resultado", "Leads do período por classificação (lead scoring ou temperatura do card)", 80);
+    table(
+      [{ label: "Classificação", w: 2, bold: true }, { label: "Leads", w: 1, align: "right" }, { label: "Ganhos", w: 1, align: "right" }, { label: "Conversão", w: 1, align: "right" }, { label: "Valor ganho", w: 1.4, align: "right" }],
+      R.temps.map((t) => [t.label, String(t.n), String(t.won), t.conv, t.wonValue]),
+      { color: (ri, ci) => (ci === 0 ? R.temps[ri]!.color : undefined) },
+    );
+
+    /* ---------- Listas ---------- */
+    section("Vendas ganhas", `${R.won.total} no período · ${R.won.value} · ${R.won.avgDays} em média da entrada ao ganho`, 70);
+    table(
+      [
+        { label: "Lead", w: 2, bold: true }, { label: "Valor", w: 1, align: "right" }, { label: "Origem", w: 1.2 }, { label: "Classif.", w: 0.8 },
+        { label: "Entrada", w: 0.8, align: "center" }, { label: "Ganho em", w: 0.8, align: "center" }, { label: "Dias", w: 0.6, align: "right" },
+        { label: "Responsável", w: 1.2 }, { label: "Jornada (etapas)", w: 3 },
+      ],
+      R.won.rows,
+      { empty: "Nenhuma venda ganha no período." },
+    );
+    section("Leads quentes em aberto", `${R.hot.total} leads · ordenados pelo tempo parado na etapa`, 70);
+    table(
+      [
+        { label: "Lead", w: 2.2, bold: true }, { label: "Etapa", w: 1.6 }, { label: "Parado há", w: 0.9, align: "right" }, { label: "Última atividade", w: 1.1, align: "right" },
+        { label: "Valor", w: 1, align: "right" }, { label: "Origem", w: 1.3 }, { label: "Responsável", w: 1.3 },
+      ],
+      R.hot.rows,
+      { empty: "Nenhum lead quente em aberto.", color: (ri, ci) => (ci === 3 && R.hot.idle[ri] ? DOWN : undefined) },
+    );
+    section("Leads parados há 7 dias ou mais", `${R.stuck.total} leads em aberto sem sair da etapa`, 70);
+    table(
+      [
+        { label: "Lead", w: 2.2, bold: true }, { label: "Etapa", w: 1.6 }, { label: "Parado há", w: 0.9, align: "right" }, { label: "Última atividade", w: 1.1, align: "right" },
+        { label: "Classif.", w: 0.8 }, { label: "Valor", w: 1, align: "right" }, { label: "Responsável", w: 1.3 },
+      ],
+      R.stuck.rows,
+      { empty: "Nenhum lead parado há 7 dias ou mais.", color: (_r, ci) => (ci === 2 ? DOWN : undefined) },
+    );
+    section("Leads perdidos no período", `${R.lost.total} perdidos${R.lost.byStage ? ` · ${R.lost.byStage}` : ""}`, 70);
+    table(
+      [
+        { label: "Lead", w: 2.2, bold: true }, { label: "Saiu de", w: 1.6 }, { label: "Perdido em", w: 0.9, align: "center" }, { label: "Dias no funil", w: 0.9, align: "right" },
+        { label: "Classif.", w: 0.8 }, { label: "Origem", w: 1.3 }, { label: "Responsável", w: 1.3 },
+      ],
+      R.lost.rows,
+      { empty: "Nenhum lead perdido no período." },
+    );
+  }
+
   // Rodapé com número de páginas.
   const total = pdf.pageCount;
   for (let i = 0; i < total; i++) {
@@ -360,4 +601,15 @@ function wrap(pdf: MiniPdf, s: string, x: number, y: number, w: number, size: nu
     else line = next;
   }
   if (line) pdf.text(fitText(line, size, false, w), x, yy, { size, color });
+}
+
+function wrapLines(s: string, size: number, w: number, bold = false): string[] {
+  const out: string[] = [];
+  let line = "";
+  for (const word of s.split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word;
+    if (textWidth(next, size, bold) > w && line) { out.push(line); line = word; } else line = next;
+  }
+  if (line) out.push(line);
+  return out;
 }
