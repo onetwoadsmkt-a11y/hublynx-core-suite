@@ -132,6 +132,14 @@ export function LeadDrawer({
 
   const [emailOpen, setEmailOpen] = useState(false);
   const [aiLeadId, setAiLeadId] = useState<string | null>(null);
+  const aiAnalysis = useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error } = await supabase.functions.invoke("analyze-lead", { body: { lead_id: id } });
+      if (error) throw new Error("Não foi possível gerar a análise. Verifique a sessão e a configuração do Gemini.");
+      if (typeof data?.analysis !== "string") throw new Error("Resposta inválida do Gemini.");
+      return { id, analysis: data.analysis };
+    },
+  });
   const [reopenOpen, setReopenOpen] = useState(false);
   const [selectedNote, setSelectedNote] = useState<LeadNote | null>(null);
   // anotação em andamento fica guardada neste aparelho até ser adicionada
@@ -491,8 +499,8 @@ export function LeadDrawer({
                     className="h-6 rounded-full bg-white px-2.5 text-[11px] shadow-sm"
                   />
                   <DuplicateBadge lead={lead as never} />
-                  {/franquias/i.test(allStages.find((stage) => stage.id === currentStageId)?.pipeline_name ?? "") && (
-                    <Button size="sm" variant="secondary" onClick={() => setAiLeadId(lead.id)}>
+                  {activeOrganizationId === "bb176c8f-59db-4d67-89ba-9ef29767ae29" && (
+                    <Button size="sm" variant="secondary" onClick={() => { aiAnalysis.reset(); setAiLeadId(lead.id); }}>
                       <Zap className="mr-1 h-4 w-4" /> Analisar com IA
                     </Button>
                   )}
@@ -1013,13 +1021,15 @@ export function LeadDrawer({
             <Dialog open={aiLeadId === lead.id} onOpenChange={(v) => { if (!v) setAiLeadId(null); }}>
               <DialogContent className="max-w-lg max-h-[85dvh] overflow-y-auto">
                 <DialogTitle>Core AI · Análise de qualificação</DialogTitle>
-                <p className="text-sm text-muted-foreground">Prévia experimental — integração Gemini ainda não disponível.</p>
+                <p className="text-sm text-muted-foreground">Análise comercial assistida pelo Gemini. O Lead Scoring original não será alterado.</p>
                 <div className="rounded-lg border p-3 text-sm space-y-2">
                   <p className="font-medium">Lead Scoring atual</p>
                   <LeadQualificationBadge classification={lead.lead_classification} score={leadScore} />
                   <p className="text-muted-foreground">A análise de IA avaliará aderência ao ICP, capacidade financeira, intenção de compra e próxima ação comercial.</p>
                 </div>
-                <Button disabled>Gerar análise (integração pendente)</Button>
+                <Button disabled={aiAnalysis.isPending} onClick={() => aiAnalysis.mutate(lead.id)}>{aiAnalysis.isPending ? "Analisando..." : "Gerar análise"}</Button>
+                {aiAnalysis.isError && aiAnalysis.variables === lead.id && <p role="alert" className="text-sm text-destructive">{aiAnalysis.error.message}</p>}
+                {aiAnalysis.data?.id === lead.id && <div className="whitespace-pre-wrap break-words rounded-lg border p-3 text-sm">{aiAnalysis.data.analysis}</div>}
                 <Button variant="outline" onClick={() => setAiLeadId(null)}>Fechar</Button>
               </DialogContent>
             </Dialog>
