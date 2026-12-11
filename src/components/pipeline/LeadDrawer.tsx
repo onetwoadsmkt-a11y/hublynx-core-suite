@@ -131,6 +131,7 @@ export function LeadDrawer({
   const noteFn = useServerFn(addLeadNote);
 
   const [emailOpen, setEmailOpen] = useState(false);
+  const [aiLeadId, setAiLeadId] = useState<string | null>(null);
   const [reopenOpen, setReopenOpen] = useState(false);
   const [selectedNote, setSelectedNote] = useState<LeadNote | null>(null);
   // anotação em andamento fica guardada neste aparelho até ser adicionada
@@ -490,6 +491,11 @@ export function LeadDrawer({
                     className="h-6 rounded-full bg-white px-2.5 text-[11px] shadow-sm"
                   />
                   <DuplicateBadge lead={lead as never} />
+                  {/franquias/i.test(allStages.find((stage) => stage.id === currentStageId)?.pipeline_name ?? "") && (
+                    <Button size="sm" variant="secondary" onClick={() => setAiLeadId(lead.id)}>
+                      <Zap className="mr-1 h-4 w-4" /> Analisar com IA
+                    </Button>
+                  )}
                   {(
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -1003,6 +1009,20 @@ export function LeadDrawer({
               </aside>
             </div>
 
+
+            <Dialog open={aiLeadId === lead.id} onOpenChange={(v) => { if (!v) setAiLeadId(null); }}>
+              <DialogContent className="max-w-lg max-h-[85dvh] overflow-y-auto">
+                <DialogTitle>Core AI · Análise de qualificação</DialogTitle>
+                <p className="text-sm text-muted-foreground">Prévia experimental — integração Gemini ainda não disponível.</p>
+                <div className="rounded-lg border p-3 text-sm space-y-2">
+                  <p className="font-medium">Lead Scoring atual</p>
+                  <LeadQualificationBadge classification={lead.lead_classification} score={leadScore} />
+                  <p className="text-muted-foreground">A análise de IA avaliará aderência ao ICP, capacidade financeira, intenção de compra e próxima ação comercial.</p>
+                </div>
+                <Button disabled>Gerar análise (integração pendente)</Button>
+                <Button variant="outline" onClick={() => setAiLeadId(null)}>Fechar</Button>
+              </DialogContent>
+            </Dialog>
 
             <Dialog open={!!selectedNote} onOpenChange={(v) => !v && setSelectedNote(null)}>
               <DialogContent className="max-w-md">
