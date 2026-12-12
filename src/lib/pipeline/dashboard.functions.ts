@@ -79,6 +79,7 @@ export const pipelineDashboard = createServerFn({ method: "GET" })
 
     type Row = {
       id: string;
+      name: string;
       stage_id: string | null;
       value: number | null;
       source: string | null;
@@ -102,7 +103,7 @@ export const pipelineDashboard = createServerFn({ method: "GET" })
           supabase
             .from("leads")
             .select(
-              "id,stage_id,value,source,created_at,temperature,tags,lead_classification,converted_at,updated_at",
+              "id,name,stage_id,value,source,created_at,temperature,tags,lead_classification,converted_at,updated_at",
             ),
           data.organizationId,
         );
@@ -112,8 +113,8 @@ export const pipelineDashboard = createServerFn({ method: "GET" })
             ? q.or(`stage_id.in.(${stageIds.join(",")}),stage_id.is.null`)
             : q.in("stage_id", stageIds);
         }
-        if (fromDay) q = q.gte("created_at", `${fromDay}T00:00:00`);
-        if (toDay) q = q.lte("created_at", `${toDay}T23:59:59`);
+        if (fromDay) q = q.gte("created_at", `${fromDay}T00:00:00-03:00`);
+        if (toDay) q = q.lt("created_at", new Date(new Date(`${toDay}T00:00:00-03:00`).getTime()+86400000).toISOString());
         return q.order("created_at", { ascending: true }).order("id", { ascending: true });
       };
       return (await fetchAllRows(build)) as unknown as Row[];
@@ -173,20 +174,14 @@ export const pipelineDashboard = createServerFn({ method: "GET" })
     // Funil por objetivo: etapas por onde cada lead do período passou (histórico da jornada)
     // e os objetivos definidos para este pipeline.
     const stageHistory: Record<string, string[]> = {};
-    const ids = [...new Set([...leads, ...previousLeads].map((l) => l.id))];
-    for (let i = 0; i < ids.length; i += 300) {
-      const { data: ev } = await supabase
-        .from("lead_events")
-        .select("lead_id, meta")
-        .eq("kind", "stage_changed")
-        .in("lead_id", ids.slice(i, i + 300))
-        .limit(10000);
-      for (const e of (ev ?? []) as { lead_id: string; meta: any }[]) {
-        const to = e.meta?.to as string | undefined;
-        const from = e.meta?.from as string | undefined;
-        const arr = (stageHistory[e.lead_id] ??= []);
-        if (to) arr.push(to);
-        if (from) arr.push(from);
+    const movementEvents: {lead_id:string;stage_id:string;created_at:string}[] = [];
+    const ids = [...new Set([...allLeads, ...previousLeads].map(l=>l.id))];
+    for(let i=0;i<ids.length;i+=200){
+      const ev=await fetchAllRows(()=>supabase.from("lead_events").select("id,lead_id,meta,created_at").eq("kind","stage_changed").in("lead_id",ids.slice(i,i+200)).order("created_at").order("id"));
+      for(const e of ev as {lead_id:string;meta:any;created_at:string}[]){
+        const arr=(stageHistory[e.lead_id]??=[]);
+        if(e.meta?.from)arr.push(e.meta.from);
+        if(e.meta?.to){arr.push(e.meta.to);movementEvents.push({lead_id:e.lead_id,stage_id:e.meta.to,created_at:e.created_at});}
       }
     }
     let goals = null as Awaited<ReturnType<typeof import("./funnel-goals.server").readFunnelGoals>> | null;
@@ -212,6 +207,7 @@ export const pipelineDashboard = createServerFn({ method: "GET" })
       allLeads,
       winEvents,
       stageHistory,
+      movementEvents,
       goals,
     };
   });
