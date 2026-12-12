@@ -1053,3 +1053,19 @@ export const listAllLeads = createServerFn({ method: "GET" })
       wonStageIds: (stages ?? []).filter((st) => st.is_won).map((st) => st.id as string),
     };
   });
+
+/** Histórico cronológico de movimentações, limitado à empresa ativa e às permissões do usuário. */
+export const getLeadJourney = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({leadId:uuid,organizationId:uuid}).parse(d))
+  .handler(async ({data,context})=>{
+    const {supabase}=context;
+    const {data:lead,error}=await supabase.from("leads").select("id,name,created_at,stage_id").eq("id",data.leadId).eq("organization_id",data.organizationId).single();
+    if(error||!lead)throw new Error("Lead indisponível nesta empresa.");
+    const events=await fetchAllRows(()=>supabase.from("lead_events").select("id,kind,meta,created_at").eq("lead_id",lead.id).in("kind",["created","stage_changed"]).order("created_at").order("id"));
+    const {data:stages,error:stageError}=await supabase.from("pipeline_stages").select("id,name,pipeline_id").eq("organization_id",data.organizationId);
+    if(stageError)throw new Error(stageError.message);
+    const {data:pipelines,error:pipeError}=await supabase.from("pipelines").select("id,name").eq("organization_id",data.organizationId);
+    if(pipeError)throw new Error(pipeError.message);
+    return {lead,events,stages:stages??[],pipelines:pipelines??[]};
+  });
