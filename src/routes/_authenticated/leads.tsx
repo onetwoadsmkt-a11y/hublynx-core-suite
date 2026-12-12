@@ -1,3 +1,4 @@
+import { LeadJourneyButton } from "@/components/pipeline/LeadJourneyButton";
 import { useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
@@ -315,7 +316,7 @@ function LeadsPage() {
                       </TableCell>
                       <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex justify-end gap-1">
-                          <Button size="sm" variant="ghost" onClick={() => setEditing(l)}>
+                          <LeadJourneyButton leadId={l.id} compact/><Button size="sm" variant="ghost" onClick={() => setEditing(l)}>
                             <Pencil className="h-4 w-4" />
                           </Button>
                           <Button size="sm" variant="outline" onClick={() => setParam("view", l.id)}>
