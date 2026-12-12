@@ -23,7 +23,7 @@ import { pipelineDashboard } from "@/lib/pipeline/dashboard.functions";
 import { classifyStage, computeFunnel, countByTag } from "@/lib/pipeline/funnel";
 import { maskBRL, useValuesUnlocked } from "@/lib/security/value-lock";
 import { cn } from "@/lib/utils";
-import { computeGoalFunnel, DEFAULT_GOALS } from "@/lib/pipeline/funnel-goals";
+import { computeGoalFunnel, DEFAULT_GOALS, stageRole, STEPS, STEP_LABEL } from "@/lib/pipeline/funnel-goals";
 import { FunnelDashboard } from "./FunnelDashboard";
 import { FunnelGoalsDialog } from "./FunnelGoalsDialog";
 
@@ -92,6 +92,9 @@ export function SalesDashboard() {
   const { from, to } = range;
   const [view, setViewState] = useState<View>(readView);
   const [goalsOpen, setGoalsOpen] = useState(false);
+  const [cohortMode,setCohortMode]=useState<"acquisition"|"movement"|"position">("acquisition");
+  const [grouping,setGrouping]=useState<"day"|"week"|"month">("day");
+  const [detail,setDetail]=useState<{label:string;ids:string[]}|null>(null);
   const setView = (v: View) => {
     setViewState(v);
     try { window.localStorage.setItem(VIEW_KEY, v); } catch { /* sem armazenamento: vale só nesta sessão */ }
@@ -569,10 +572,32 @@ export function SalesDashboard() {
     />
   );
 
+  const cohortPanel = (() => {
+    const stages=data?.stages??[], leads=data?.leads??[], all=data?.allLeads??[];
+    const byStage=new Map(stages.map(s=>[s.id,stageRole(s,goals)]));
+    const byLead=new Map(all.map(l=>[l.id,l]));
+    const day=(v:string)=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(v));
+    const bucket=(v:string)=>{const d=day(v);if(grouping==="month")return d.slice(0,7);if(grouping==="week"){const t=new Date(d+"T12:00:00Z");t.setUTCDate(t.getUTCDate()-((t.getUTCDay()+6)%7));return t.toISOString().slice(0,10);}return d;};
+    const rows=new Map<string,Map<string,Set<string>>>();
+    const add=(date:string,role:string,id:string)=>{if(!rows.has(date))rows.set(date,new Map());const row=rows.get(date)!;if(!row.has(role))row.set(role,new Set());row.get(role)!.add(id);};
+    if(cohortMode==="acquisition")for(const l of leads){const d=bucket(l.created_at);add(d,"entrada",l.id);for(const sid of new Set([l.stage_id,...(data?.stageHistory?.[l.id]??[])])){const role=sid?byStage.get(sid):undefined;if(role&&role!=="ignorar"&&role!=="entrada")add(d,role,l.id);}}
+    if(cohortMode==="movement"){for(const l of leads)add(bucket(l.created_at),"entrada",l.id);for(const e of data?.movementEvents??[]){const d=day(e.created_at);if(!allTime&&(d<from||d>to))continue;const role=byStage.get(e.stage_id);if(role&&role!=="ignorar"&&role!=="entrada")add(bucket(e.created_at),role,e.lead_id);}}
+    if(cohortMode==="position")for(const l of all){const role=l.stage_id?byStage.get(l.stage_id):"entrada";if(role&&role!=="ignorar")add("Agora",role,l.id);}
+    const keys=[...STEPS,"noshow","perdido","nutricao"];
+    const labels:Record<string,string>={...STEP_LABEL,...goals.labels,noshow:"No-show",perdido:"Perdidos",nutricao:"Nutrição"};
+    return <Panel><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-extrabold">Funil por aquisição e movimentação</h2><p className="text-xs text-muted-foreground">Passagens registradas, sem presumir etapas anteriores.</p></div><div className="flex flex-wrap gap-2">{([["acquisition","Aquisição"],["movement","Movimentação"],["position","Posição atual"]] as const).map(([k,l])=><Button key={k} size="sm" variant={cohortMode===k?"default":"outline"} onClick={()=>{setCohortMode(k);setDetail(null);}}>{l}</Button>)}</div></div>
+    <p className="text-sm text-muted-foreground">{cohortMode==="acquisition"?"Leads captados no período e etapas efetivamente alcançadas até hoje.":cohortMode==="movement"?"Leads únicos por etapa e intervalo da movimentação, independentemente da captação.":"Distribuição atual de todos os leads do pipeline, sem filtro de data."}</p>
+    {cohortMode!=="position"&&<div className="flex gap-2">{([["day","Diário"],["week","Semanal"],["month","Mensal"]] as const).map(([k,l])=><Button key={k} size="sm" variant={grouping===k?"secondary":"ghost"} onClick={()=>{setGrouping(k);setDetail(null);}}>{l}</Button>)}</div>}
+    <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b bg-muted/50"><th className="p-2 text-left">Período</th>{keys.map(k=><th key={k} className="p-2 text-right">{labels[k]}</th>)}</tr></thead><tbody>{[...rows].sort(([a],[b])=>b.localeCompare(a)).map(([d,row])=><tr key={d} className="border-b"><td className="whitespace-nowrap p-2 font-semibold">{d}</td>{keys.map(k=>{const ids=[...(row.get(k)??[])];return <td key={k} className="p-2 text-right"><button disabled={!ids.length} className="font-semibold tabular-nums text-emerald-700 disabled:text-muted-foreground hover:underline" onClick={()=>setDetail({label:d+" · "+labels[k],ids})}>{ids.length}</button></td>;})}</tr>)}</tbody></table>{!rows.size&&<p className="p-4 text-sm text-muted-foreground">Nenhum registro neste período.</p>}</div>
+    {detail&&<div className="rounded-xl border p-3"><div className="flex justify-between"><strong>{detail.label} · {detail.ids.length} leads</strong><Button size="sm" variant="ghost" onClick={()=>setDetail(null)}>Fechar</Button></div><div className="max-h-64 overflow-y-auto">{detail.ids.map(id=><div key={id} className="border-b py-2 text-sm">{byLead.get(id)?.name??id}</div>)}</div></div>}
+    <p className="text-xs text-muted-foreground">O histórico disponível pode estar incompleto. O pipeline selecionado considera a localização atual do lead. Comparações de coortes não ajustam o tempo de maturação.</p></Panel>;
+  })();
+
   if (view === "funil") {
     return (
       <div className="flex flex-col gap-4 sm:gap-5">
         {header}
+        {cohortPanel}
         <FunnelDashboard
           f={goalFunnel.cur}
           prev={goalFunnel.prev}
@@ -618,6 +643,7 @@ export function SalesDashboard() {
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
       {header}
+      {cohortPanel}
       {goalsDialog}
 
       {/* Indicadores principais */}
