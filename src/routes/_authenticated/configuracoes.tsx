@@ -1,5 +1,6 @@
 import { createFileRoute, Link, Outlet } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useRouterState } from "@tanstack/react-router";
 import { CoreAIKnowledge } from "@/components/CoreAIKnowledge";
 import { useAccess } from "@/hooks/useAccess";
 import { useWorkspace } from "@/hooks/useWorkspace";
@@ -21,7 +22,9 @@ const TABS = [
 function ConfigLayout() {
   const { isAdmin } = useAccess();
   const { role, activeOrganizationId } = useWorkspace();
+  const href = useRouterState({select:s=>s.location.href});
   const [coreAI,setCoreAI] = useState(false);
+  useEffect(()=>{setCoreAI(new URLSearchParams(href.split("?")[1]?.split("#")[0]??"").get("tab")==="core-ai");},[href]);
   const isOrgAdmin = role === "org_admin" || role === "super_admin";
   const tabs = TABS.filter(
     (t) => (!t.adminOnly || isAdmin) && (!("orgAdminOnly" in t && t.orgAdminOnly) || isOrgAdmin || isAdmin),
