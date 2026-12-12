@@ -47,6 +47,7 @@ const searchSchema = z.object({
   stage: z.string().catch("todos").default("todos"),
   sort: z.enum(["recent", "name", "value"]).catch("recent").default("recent"),
   view: z.string().uuid().optional(),
+  dashboard: z.string().uuid().optional(),
 });
 type LeadsSearch = z.infer<typeof searchSchema>;
 
@@ -91,11 +92,15 @@ function LeadsPage() {
   const wonStageIds = useMemo(() => new Set((data as any)?.wonStageIds ?? []), [data]) as Set<string>;
   const wonTagSlugs = useMemo(() => new Set((data as any)?.wonTagSlugs ?? []), [data]) as Set<string>;
   const everyone = (data?.leads ?? []) as Lead[];
+  const dashboardFilter = useMemo(() => {
+    if (!search.dashboard || !activeOrganizationId || typeof window === "undefined") return null;
+    try { const v = JSON.parse(sessionStorage.getItem("core-dashboard:"+search.dashboard) ?? "null"); return v?.org === activeOrganizationId && Array.isArray(v.ids) && typeof v.label === "string" ? {label:v.label as string, ids:new Set<string>(v.ids)} : null; } catch { return null; }
+  }, [search.dashboard, activeOrganizationId]);
   const all = useMemo(
-    () => everyone.filter((l) => !isWonLead(l as any, wonStageIds, wonTagSlugs)),
-    [everyone, wonStageIds, wonTagSlugs],
+    () => search.dashboard ? everyone.filter(l => dashboardFilter?.ids.has(l.id)) : everyone.filter((l) => !isWonLead(l as any, wonStageIds, wonTagSlugs)),
+    [everyone, wonStageIds, wonTagSlugs, search.dashboard, dashboardFilter],
   );
-  const wonCount = everyone.length - all.length;
+  const wonCount = everyone.filter(l => isWonLead(l as any, wonStageIds, wonTagSlugs)).length;
 
   const stageById = useMemo(() => new Map(stages.map((s) => [s.id, s])), [stages]);
   const pipelineById = useMemo(() => new Map(pipelines.map((p) => [p.id, p])), [pipelines]);
@@ -153,8 +158,8 @@ function LeadsPage() {
               <Users className="h-6 w-6" /> LEADS
             </h1>
             <p className="text-sm text-muted-foreground">
-              Leads em negociação (ainda não ganhos) — {filtered.length} lead(s) · {currency(total)}
-              {wonCount > 0 && (
+              {search.dashboard ? "Seleção do dashboard (inclui ganhos)" : "Leads em negociação (ainda não ganhos)"} — {filtered.length} lead(s) · {currency(total)}
+              {!search.dashboard && wonCount > 0 && (
                 <> · <Link to="/clientes" className="text-primary underline-offset-2 hover:underline">{wonCount} ganho(s) em Clientes</Link></>
               )}
             </p>
@@ -180,6 +185,7 @@ function LeadsPage() {
 
         </div>
 
+        {search.dashboard && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-3 text-sm"><span>{dashboardFilter ? "Filtro do dashboard: "+dashboardFilter.label+" · "+dashboardFilter.ids.size+" registros selecionados" : "Filtro indisponível nesta sessão. Retorne ao dashboard para selecionar novamente."}</span><Button variant="outline" size="sm" onClick={()=>setParam("dashboard",undefined)}>Limpar filtro do dashboard</Button></div>}
         <div className="flex flex-wrap gap-2 items-center">
           <div className="relative flex-1 min-w-[200px] max-w-md">
             <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -234,7 +240,7 @@ function LeadsPage() {
                 ? "Nenhum lead no pipeline ainda."
                 : "Nenhum lead corresponde aos filtros."}
             </p>
-            {all.length === 0 && (
+            {!search.dashboard && all.length === 0 && (
               <Button className="mt-4" onClick={() => setCreateOpen(true)}>
                 <Plus className="h-4 w-4 mr-1" /> Cadastrar primeiro lead
               </Button>
