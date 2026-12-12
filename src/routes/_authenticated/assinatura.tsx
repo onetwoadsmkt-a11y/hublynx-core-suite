@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Check, CreditCard, ExternalLink, Loader2, QrCode, Receipt, ShieldCheck } from "lucide-react";
+import { Check, CreditCard, Loader2, QrCode, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useWorkspace } from "@/hooks/useWorkspace";
-import { getBillingStatus, startSubscription } from "@/lib/billing/billing.functions";
+import { getBillingStatus, startSubscription, getTransparentPayment } from "@/lib/billing/billing.functions";
 import { brl, PLAN_FEATURES, PLANS, validDocument, type BillingCycle } from "@/lib/billing/plans";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +31,8 @@ function SubscriptionPage() {
   const orgId = activeOrganization?.id ?? null;
   const statusFn = useServerFn(getBillingStatus);
   const startFn = useServerFn(startSubscription);
+  const paymentFn=useServerFn(getTransparentPayment);
+  const [method,setMethod]=useState<"PIX"|"BOLETO">("PIX");
   const [cycle, setCycle] = useState<BillingCycle>("anual");
   const [form, setForm] = useState({ name: "", document: "", email: "", phone: "" });
   const [invoice, setInvoice] = useState<string | null>(null);
@@ -42,10 +44,11 @@ function SubscriptionPage() {
     // Depois de abrir a fatura, confere a cada 10 s se o pagamento já entrou.
     refetchInterval: (query) => {
       const s = query.state.data?.subscription?.billingStatus;
-      return invoice && s !== "ativo" ? 10_000 : false;
+      return (invoice || s==="pendente" || s==="atrasado") && s !== "ativo" ? 10_000 : false;
     },
   });
   const st = q.data;
+  const payment=useQuery({queryKey:["transparent-payment",orgId],queryFn:()=>paymentFn({data:{organizationId:orgId!}}),enabled:!!orgId&&!!st?.isAdmin&&!!st?.configured&&!!st?.subscription&&["pendente","atrasado"].includes(st.subscription.billingStatus??""),retry:false});
 
   useEffect(() => {
     if (st?.org && !form.name) setForm((f) => ({ ...f, name: st.org!.name, email: st.subscription?.email ?? f.email }));
@@ -62,11 +65,12 @@ function SubscriptionPage() {
   }, [paidNow]);
 
   const start = useMutation({
-    mutationFn: () => startFn({ data: { organizationId: orgId!, cycle, ...form, phone: form.phone || undefined } }),
+    mutationFn: () => startFn({ data: { organizationId: orgId!, cycle, method, ...form, phone: form.phone || undefined } }),
     onSuccess: (r) => {
       if (r.already) toast.success("Sua assinatura já está ativa.");
       if (r.invoiceUrl) setInvoice(r.invoiceUrl);
       q.refetch();
+      payment.refetch();
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -84,7 +88,7 @@ function SubscriptionPage() {
   const left = daysLeft(st.org?.trialExpiresAt);
   const docOk = !!validDocument(form.document);
   const canSubmit = st.isAdmin && st.configured && form.name.trim().length >= 3 && docOk && /\S+@\S+\.\S+/.test(form.email);
-  const openInvoice = invoice ?? (billing === "pendente" || billing === "atrasado" ? sub?.invoiceUrl ?? null : null);
+
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
@@ -96,21 +100,7 @@ function SubscriptionPage() {
       {/* Situação atual */}
       <StatusCard trial={trial} left={left} billing={billing} periodEnd={sub?.periodEnd ?? null} cycle={sub?.cycle ?? null} paidNow={paidNow} manual={manual} />
 
-      {openInvoice && billing !== "ativo" && (
-        <div className="flex flex-col gap-3 rounded-2xl border-2 border-primary bg-primary/5 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="font-semibold">Sua fatura está pronta</p>
-            <p className="text-sm text-muted-foreground">
-              Pague por Pix, boleto ou cartão. No cartão, as próximas cobranças ficam automáticas. Esta página atualiza sozinha quando o pagamento entrar.
-            </p>
-          </div>
-          <Button asChild size="lg" className="shrink-0">
-            <a href={openInvoice} target="_blank" rel="noopener noreferrer">
-              <Receipt className="h-4 w-4" /> Abrir a fatura <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          </Button>
-        </div>
-      )}
+      {st.isAdmin && (billing==="pendente"||billing==="atrasado") && <div className="rounded-2xl border p-5 space-y-3"><h2 className="text-lg font-bold">Checkout Core Suite</h2>{payment.isFetching?<p>Consultando pagamento…</p>:payment.isError?<p>Não foi possível consultar a cobrança. Tente novamente.</p>:payment.data?<><p className="text-2xl font-bold">{brl(payment.data.value)}</p><p>Vencimento: {fmtDate(payment.data.dueDate)}</p>{payment.data.pix?<><img alt="QR Code Pix" className="w-48 h-48 bg-white p-2" src={"data:image/png;base64,"+payment.data.pix.encodedImage}/><Input readOnly value={payment.data.pix.payload}/><Button onClick={()=>navigator.clipboard.writeText(payment.data!.pix!.payload).then(()=>toast.success("Pix copiado")).catch(()=>toast.error("Não foi possível copiar"))}>Copiar Pix</Button></>:payment.data.boleto?<><Input readOnly value={payment.data.boleto.identificationField}/><Button onClick={()=>navigator.clipboard.writeText(payment.data!.boleto!.identificationField).then(()=>toast.success("Linha digitável copiada")).catch(()=>toast.error("Não foi possível copiar"))}>Copiar linha digitável</Button></>:<p>Cobrança antiga sem método compatível. Contate o suporte.</p>}</>:<p>Nenhuma cobrança disponível no momento.</p>}<Button variant="outline" onClick={()=>{payment.refetch();q.refetch();}}>Atualizar pagamento</Button><p className="text-xs text-muted-foreground">Pagamento processado pelo Asaas. A confirmação é automática.</p></div>}
 
       {billing !== "ativo" && (
         <>
@@ -201,12 +191,13 @@ function SubscriptionPage() {
                       <Input id="b-phone" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} autoComplete="tel" />
                     </div>
                   </div>
+                  <div className="grid grid-cols-2 gap-2">{(["PIX","BOLETO"] as const).map(m=><Button key={m} type="button" variant={method===m?"default":"outline"} onClick={()=>setMethod(m)}>{m==="PIX"?"Pix":"Boleto"}</Button>)}</div>
                   <Button type="submit" size="lg" className="mt-1" disabled={!canSubmit || start.isPending}>
                     {start.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
                     Assinar {cycle === "mensal" ? `por ${brl(PLANS.mensal.price)}/mês` : `por ${brl(PLANS.anual.price)}/ano`}
                   </Button>
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <QrCode className="h-3.5 w-3.5" /> Pagamento seguro pelo Asaas: Pix, boleto ou cartão.
+                    <QrCode className="h-3.5 w-3.5" /> Pagamento seguro pelo Asaas: Pix ou boleto.
                   </p>
                   {st.environment === "sandbox" && (
                     <p className="rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800">Ambiente de teste do Asaas: nenhuma cobrança é real.</p>
