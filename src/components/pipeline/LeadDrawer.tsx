@@ -1019,18 +1019,32 @@ export function LeadDrawer({
 
 
             <Dialog open={aiLeadId === lead.id} onOpenChange={(v) => { if (!v) setAiLeadId(null); }}>
-              <DialogContent className="max-w-lg max-h-[85dvh] overflow-y-auto">
-                <DialogTitle>Core AI · Análise de qualificação</DialogTitle>
-                <p className="text-sm text-muted-foreground">Análise comercial assistida pelo Gemini. O Lead Scoring original não será alterado.</p>
-                <div className="rounded-lg border p-3 text-sm space-y-2">
-                  <p className="font-medium">Lead Scoring atual</p>
-                  <LeadQualificationBadge classification={lead.lead_classification} score={leadScore} />
-                  <p className="text-muted-foreground">A análise de IA avaliará aderência ao ICP, capacidade financeira, intenção de compra e próxima ação comercial.</p>
+              <DialogContent className="w-[calc(100%-24px)] max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl border-[#DCE6EF] bg-[#F6F8FB] p-0 text-[#071A3D] shadow-2xl [&>button]:text-white">
+                <div className="rounded-t-2xl bg-gradient-to-br from-[#071A3D] to-[#07564F] px-6 py-6 pr-12 text-white">
+                  <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-[#35F5B0]"><Zap className="h-5 w-5"/> Core AI</div>
+                  <DialogTitle className="text-xl font-bold text-white sm:text-2xl">Análise de qualificação</DialogTitle>
+                  <p className="mt-2 text-sm text-white/80">Inteligência comercial assistida pelo Gemini. Seu Lead Scoring permanece intacto.</p>
                 </div>
-                <Button disabled={aiAnalysis.isPending} onClick={() => aiAnalysis.mutate(lead.id)}>{aiAnalysis.isPending ? "Analisando..." : "Gerar análise"}</Button>
-                {aiAnalysis.isError && aiAnalysis.variables === lead.id && <p role="alert" className="text-sm text-destructive">{aiAnalysis.error.message}</p>}
-                {aiAnalysis.data?.id === lead.id && <div className="whitespace-pre-wrap break-words rounded-lg border p-3 text-sm">{aiAnalysis.data.analysis}</div>}
-                <Button variant="outline" onClick={() => setAiLeadId(null)}>Fechar</Button>
+                <div className="space-y-4 px-4 pb-5 sm:px-6">
+                  <div className="rounded-xl border border-[#DCE6EF] bg-white p-4 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-[#071A3D]">Lead Scoring atual</p><LeadQualificationBadge classification={lead.lead_classification} score={leadScore}/></div>
+                    <p className="mt-2 text-sm text-[#52617A]">Aderência ao ICP, capacidade financeira, intenção de compra e próxima ação comercial.</p>
+                  </div>
+                  <Button className="w-full rounded-xl bg-[#00D084] py-5 font-semibold text-[#071A3D] shadow-sm hover:bg-[#00B875] hover:text-[#071A3D]" disabled={aiAnalysis.isPending} onClick={()=>aiAnalysis.mutate(lead.id)}><Zap className="mr-2 h-4 w-4"/>{aiAnalysis.isPending?"Analisando com Core AI...":aiAnalysis.data?.id===lead.id?"Gerar nova análise":"Gerar análise"}</Button>
+                  {aiAnalysis.isError && aiAnalysis.variables===lead.id && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{aiAnalysis.error.message}</p>}
+                  {aiAnalysis.data?.id===lead.id && <section className="space-y-3" aria-label="Resultado da análise">
+                    <h3 className="flex items-center gap-2 text-base font-bold"><Zap className="h-4 w-4 text-[#008F65]"/> Diagnóstico Core AI</h3>
+                    {String(aiAnalysis.data.analysis).split(/(?=\*\*[^*\n]+:\*\*)/).filter(part=>part.trim()).map((part,index)=>{
+                      const match=part.trim().match(/^\*\*([^*\n]+):\*\*\s*([\s\S]*)$/);
+                      const title=match?.[1]??"Análise complementar";
+                      const body=(match?.[2]??part).replace(/\*\*/g,"").trim();
+                      const next=/próxima|recomenda|ação/i.test(title);
+                      const gap=/lacuna|risco/i.test(title);
+                      return <article key={index} className={"rounded-xl border border-l-4 p-4 shadow-sm "+(next?"border-[#A5E8CF] border-l-[#00B980] bg-[#EAFBF4]":gap?"border-[#DCE6EF] border-l-[#2563EB] bg-[#F0F6FF]":"border-[#DCE6EF] border-l-[#00B980] bg-white")}><h4 className="mb-2 text-sm font-bold text-[#071A3D]">{title}</h4><p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[#263B57]">{body}</p></article>;
+                    })}
+                  </section>}
+                  <Button variant="outline" className="w-full border-[#DCE6EF] bg-white text-[#071A3D] hover:bg-[#EAFBF4]" onClick={()=>setAiLeadId(null)}>Fechar</Button>
+                </div>
               </DialogContent>
             </Dialog>
 
