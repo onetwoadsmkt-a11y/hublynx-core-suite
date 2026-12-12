@@ -1,4 +1,6 @@
 import { createFileRoute, Link, Outlet } from "@tanstack/react-router";
+import { useState } from "react";
+import { CoreAIKnowledge } from "@/components/CoreAIKnowledge";
 import { useAccess } from "@/hooks/useAccess";
 import { useWorkspace } from "@/hooks/useWorkspace";
 
@@ -18,7 +20,8 @@ const TABS = [
 
 function ConfigLayout() {
   const { isAdmin } = useAccess();
-  const { role } = useWorkspace();
+  const { role, activeOrganizationId } = useWorkspace();
+  const [coreAI,setCoreAI] = useState(false);
   const isOrgAdmin = role === "org_admin" || role === "super_admin";
   const tabs = TABS.filter(
     (t) => (!t.adminOnly || isAdmin) && (!("orgAdminOnly" in t && t.orgAdminOnly) || isOrgAdmin || isAdmin),
@@ -30,6 +33,7 @@ function ConfigLayout() {
           {tabs.map((t) => (
             <Link
               key={t.to}
+              onClick={() => setCoreAI(false)}
               to={t.to}
               activeOptions={{ exact: true }}
               className="border-b-2 border-transparent px-4 py-3 text-sm text-muted-foreground transition-colors hover:text-foreground [&.active]:border-primary [&.active]:text-foreground"
@@ -37,9 +41,10 @@ function ConfigLayout() {
               {t.label}
             </Link>
           ))}
+          {activeOrganizationId === "bb176c8f-59db-4d67-89ba-9ef29767ae29" && <button onClick={()=>setCoreAI(true)} className={"border-b-2 px-4 py-3 text-sm font-semibold "+(coreAI?"border-[#00D084] text-[#071A3D]":"border-transparent text-muted-foreground")}>Core AI</button>}
         </div>
       </nav>
-      <Outlet />
+      {coreAI && activeOrganizationId === "bb176c8f-59db-4d67-89ba-9ef29767ae29" ? <CoreAIKnowledge key={activeOrganizationId}/> : <Outlet />}
     </div>
   );
 }
