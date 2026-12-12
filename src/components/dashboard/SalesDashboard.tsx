@@ -28,9 +28,9 @@ import { FunnelDashboard } from "./FunnelDashboard";
 import { FunnelGoalsDialog } from "./FunnelGoalsDialog";
 
 type View = "padrao" | "funil";
-const VIEW_KEY = "core_dashboard_view";
+const VIEW_KEY = "core_dashboard_view_bi_v1";
 const readView = (): View => {
-  try { return typeof window !== "undefined" && window.localStorage.getItem(VIEW_KEY) === "funil" ? "funil" : "padrao"; } catch { return "padrao"; }
+  try { return typeof window !== "undefined" && window.localStorage.getItem(VIEW_KEY) === "padrao" ? "padrao" : "funil"; } catch { return "funil"; }
 };
 
 type Preset = 7 | 30 | 90 | "all" | "custom";
@@ -94,6 +94,8 @@ export function SalesDashboard() {
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [cohortMode,setCohortMode]=useState<"acquisition"|"movement"|"position">("acquisition");
   const [grouping,setGrouping]=useState<"day"|"week"|"month">("day");
+  const [biSource,setBiSource]=useState("all");
+  const [biQualification,setBiQualification]=useState("all");
   const [selectedBucket,setSelectedBucket]=useState("all");
   const [detail,setDetail]=useState<{label:string;ids:string[]}|null>(null);
   const setView = (v: View) => {
@@ -417,7 +419,7 @@ export function SalesDashboard() {
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
         <div className="flex gap-2">
           <div role="group" aria-label="Visão do dashboard" className="flex flex-1 gap-1 rounded-xl bg-muted p-1 sm:flex-none">
-            {([["padrao", "Padrão", LayoutGrid], ["funil", "Funil", Filter]] as const).map(([v, l, Icon]) => (
+            {([["padrao", "Padrão", LayoutGrid], ["funil", "Sales BI", Filter]] as const).map(([v, l, Icon]) => (
               <button
                 key={v}
                 type="button"
@@ -574,15 +576,22 @@ export function SalesDashboard() {
   );
 
   const cohortPanel = (() => {
-    const stages=data?.stages??[], leads=data?.leads??[], all=data?.allLeads??[];
+    const stages=data?.stages??[], raw=data?.allLeads??[];
+    const sourceOf=(l:typeof raw[number])=>l.source?.trim()||"Sem origem";
+    const qualOf=(l:typeof raw[number])=>l.lead_classification||"Sem classificação";
+    const sources=[...new Set(raw.map(sourceOf))].sort();
+    const qualifications=[...new Set(raw.map(qualOf))].sort();
+    const matches=(l:typeof raw[number])=>(biSource==="all"||sourceOf(l)===biSource)&&(biQualification==="all"||qualOf(l)===biQualification);
+    const leads=(data?.leads??[]).filter(matches), all=raw.filter(matches);
+    const allowed=new Set(all.map(l=>l.id));
     const byStage=new Map(stages.map(s=>[s.id,stageRole(s,goals)]));
     const byLead=new Map(all.map(l=>[l.id,l]));
-    const day=(v:string)=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(v));
+    const day=(v:string)=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(v));
     const bucket=(v:string)=>{const d=day(v);if(grouping==="month")return d.slice(0,7);if(grouping==="week"){const t=new Date(d+"T12:00:00Z");t.setUTCDate(t.getUTCDate()-((t.getUTCDay()+6)%7));return t.toISOString().slice(0,10);}return d;};
     const rows=new Map<string,Map<string,Set<string>>>();
     const add=(date:string,role:string,id:string)=>{if(!rows.has(date))rows.set(date,new Map());const row=rows.get(date)!;if(!row.has(role))row.set(role,new Set());row.get(role)!.add(id);};
     if(cohortMode==="acquisition")for(const l of leads){const d=bucket(l.created_at);add(d,"entrada",l.id);for(const sid of new Set([l.stage_id,...(data?.stageHistory?.[l.id]??[])])){const role=sid?byStage.get(sid):undefined;if(role&&role!=="ignorar"&&role!=="entrada")add(d,role,l.id);}}
-    if(cohortMode==="movement"){for(const l of leads)add(bucket(l.created_at),"entrada",l.id);for(const e of data?.movementEvents??[]){const d=day(e.created_at);if(!allTime&&(d<from||d>to))continue;const role=byStage.get(e.stage_id);if(role&&role!=="ignorar"&&role!=="entrada")add(bucket(e.created_at),role,e.lead_id);}}
+    if(cohortMode==="movement"){for(const l of leads)add(bucket(l.created_at),"entrada",l.id);for(const e of data?.movementEvents??[]){if(!allowed.has(e.lead_id))continue;const d=day(e.created_at);if(!allTime&&(d<from||d>to))continue;const role=byStage.get(e.stage_id);if(role&&role!=="ignorar"&&role!=="entrada")add(bucket(e.created_at),role,e.lead_id);}}
     if(cohortMode==="position")for(const l of all){const role=l.stage_id?byStage.get(l.stage_id):"entrada";if(role&&role!=="ignorar")add("Agora",role,l.id);}
     const keys=[...STEPS,"noshow","perdido","nutricao"];
     const labels:Record<string,string>={...STEP_LABEL,...goals.labels,noshow:"No-show",perdido:"Perdidos",nutricao:"Nutrição"};
@@ -594,24 +603,36 @@ export function SalesDashboard() {
     const count=(k:string)=>idsFor(k).length;
     const pct=(n:number,d:number)=>d?fmtPct(n/d*100):"—";
     const acquisition=cohortMode==="acquisition";
-    const max=Math.max(1,...keys.map(count));
     const tones=["#173A68","#2563EB","#147F9B","#009D91","#00B980","#008F65"];
     const dateLabel=(d:string)=>d==="Agora"?d:d.length===7?d.slice(5)+"/"+d.slice(0,4):d.slice(8)+"/"+d.slice(5,7)+"/"+d.slice(0,4);
     const open=(k:string)=>setDetail({label:labels[k],ids:idsFor(k)});
     const graphMax=Math.max(1,...entries.map(([,row])=>Math.max(row.get("entrada")?.size??0,row.get("realizada")?.size??0)));
     const transitions=STEPS.slice(1).map((k,i)=>{const prev=aggregate.get(STEPS[i]);const both=idsFor(k).filter(id=>prev?.has(id)).length;return {k,prev:STEPS[i],both,base:prev?.size??0};});
     const bottleneck=transitions.filter(t=>t.base>0).sort((a,b)=>a.both/a.base-b.both/b.base)[0];
-    return <Panel className="gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-extrabold">Performance comercial</h2><p className="text-sm text-muted-foreground">Acompanhe a evolução comercial dos leads captados.</p></div><div className="flex flex-wrap gap-1 rounded-xl bg-muted p-1">{([["acquisition","Aquisição"],["movement","Movimentação"],["position","Posição atual"]] as const).map(([k,l])=><Button key={k} size="sm" variant={cohortMode===k?"default":"ghost"} onClick={()=>{setCohortMode(k);setSelectedBucket("all");setDetail(null);}}>{l}</Button>)}</div></div>
-      <div className="rounded-2xl bg-[#071A3D] p-5 text-white"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-semibold uppercase tracking-wider text-blue-200">{acquisition?"Conversão por aquisição":cohortMode==="movement"?"Movimentações registradas":"Distribuição atual"}</p><h3 className="text-lg font-bold">{chosen==="all"?(cohortMode==="position"?"Posição atual":"Período completo"):dateLabel(chosen)}</h3></div>{chosen!=="all"&&<Button size="sm" variant="outline" className="bg-white text-slate-900" onClick={()=>{setSelectedBucket("all");setDetail(null);}}>Limpar seleção</Button>}</div><div className="grid grid-cols-3 gap-3 divide-x divide-white/15">{[{label:cohortMode==="position"?"Na entrada":"Leads captados",value:count("entrada")},{label:acquisition?"Taxa de reunião":"Reuniões realizadas",value:acquisition?pct(count("realizada"),count("entrada")):count("realizada")},{label:acquisition?"Taxa de venda":"Ganhos",value:acquisition?pct(count("ganho"),count("entrada")):count("ganho")}].map((m,i)=><div key={m.label} className={i?"pl-3 sm:pl-5":""}><p className="text-xs text-blue-200">{m.label}</p><p className={cn("mt-2 text-2xl font-extrabold tabular-nums sm:text-4xl",i>0&&"text-[#35E6AA]")}>{m.value}</p></div>)}</div></div>
-      <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-      <div className="min-w-0 rounded-2xl border p-4"><h3 className="font-extrabold">{acquisition?"Jornada de conversão":"Volume por etapa"}</h3><p className="mb-4 text-xs text-muted-foreground">{acquisition?"Etapas registradas dos mesmos leads, até hoje.":"Leads únicos em cada etapa."}</p><div className="grid grid-cols-6 gap-1 sm:gap-2">{STEPS.map((k,i)=><button key={k} onClick={()=>open(k)} className="group flex min-w-0 flex-col items-center rounded-lg p-1 hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"><strong className="text-lg tabular-nums sm:text-2xl">{count(k)}</strong><div className="relative mt-2 flex h-36 w-full items-end overflow-hidden rounded-lg bg-muted sm:h-44"><div className="w-full rounded-t-md transition-all" style={{height:count(k)/max*100+"%",background:tones[i]}}/></div><span className="mt-2 min-h-9 break-words text-center text-[10px] font-semibold sm:text-xs">{labels[k]}</span>{acquisition&&<span className="text-xs font-bold text-emerald-600">{pct(count(k),count("entrada"))}</span>}</button>)}</div><p className="mt-3 text-xs text-muted-foreground">Clique em uma etapa para consultar os leads.</p><div className="mt-3 grid grid-cols-3 gap-2">{keys.slice(6).map(k=><button key={k} onClick={()=>open(k)} className="rounded-lg bg-muted/60 p-2 text-left hover:bg-muted"><span className="block text-xs text-muted-foreground">{labels[k]}</span><strong className="text-lg">{count(k)}</strong></button>)}</div></div>
-      {cohortMode!=="position"&&<div className="min-w-0 rounded-2xl border p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-extrabold">{acquisition?"Qualidade da aquisição":"Evolução das movimentações"}</h3><p className="text-xs text-muted-foreground">Selecione uma barra para filtrar a jornada.</p></div><div className="flex gap-1">{([["day","Dia"],["week","Semana"],["month","Mês"]] as const).map(([k,l])=><Button key={k} size="sm" variant={grouping===k?"secondary":"ghost"} onClick={()=>{setGrouping(k);setSelectedBucket("all");setDetail(null);}}>{l}</Button>)}</div></div><div className="mt-4 flex gap-4 text-xs"><span><span className="mr-1 inline-block h-2 w-2 rounded bg-[#173A68]"/>Captados</span><span><span className="mr-1 inline-block h-2 w-2 rounded bg-[#00B980]"/>Reuniões realizadas</span></div><div className="mt-3 overflow-x-auto"><div className="flex min-w-full items-end gap-1" style={{width:Math.max(0,entries.length*54)+"px"}}>{entries.map(([d,row])=>{const n=row.get("entrada")?.size??0,m=row.get("realizada")?.size??0;return <button key={d} title={dateLabel(d)+" · "+n+" captados · "+m+" reuniões"} onClick={()=>{setSelectedBucket(chosen===d?"all":d);setDetail(null);}} className={cn("flex min-w-[48px] flex-1 flex-col items-center rounded-lg p-1 hover:bg-muted",chosen===d&&"bg-emerald-500/10 ring-1 ring-emerald-500")}><span className="text-xs font-bold">{n}</span><div className="flex h-32 w-full items-end justify-center gap-1"><div className="w-[38%] rounded-t bg-[#173A68]" style={{height:n/graphMax*100+"%"}}/><div className="w-[38%] rounded-t bg-[#00B980]" style={{height:m/graphMax*100+"%"}}/></div><span className="mt-2 text-[10px]">{dateLabel(d).slice(0,5)}</span>{acquisition&&<span className="text-[10px] font-bold text-emerald-600">{pct(m,n)}</span>}</button>;})}</div></div>{!entries.length&&<p className="py-6 text-sm text-muted-foreground">Nenhum registro no período.</p>}</div>}
+    const sourceStats=new Map<string,{total:number;meet:number}>();
+    for(const l of leads){if(chosen!=="all"&&bucket(l.created_at)!==chosen)continue;const k=sourceOf(l);const x=sourceStats.get(k)??{total:0,meet:0};x.total++;if(aggregate.get("realizada")?.has(l.id))x.meet++;sourceStats.set(k,x);}
+    const target=goals.targets.steps.realizada;
+    const targetRate=target&&target>0?count("realizada")/target*100:null;
+    const card="min-w-0 rounded-2xl border bg-card p-4 shadow-sm";
+    const reset=()=>{setBiSource("all");setBiQualification("all");setSelectedBucket("all");setPipelineId("all");choosePreset(30);setDetail(null);};
+    return <div className="grid min-w-0 gap-3 xl:grid-cols-[180px_minmax(0,1fr)]">
+      <aside className="space-y-4 rounded-2xl bg-[#071A3D] p-4 text-white"><div><p className="text-xs font-bold tracking-widest text-emerald-300">SALES BI</p><h2 className="mt-1 text-lg font-bold">Filtros</h2></div>
+      <div className="space-y-1">{([["acquisition","Aquisição"],["movement","Movimentação"],["position","Posição atual"]] as const).map(([k,l])=><button key={k} className={cn("block w-full rounded-lg px-2 py-2 text-left text-xs font-semibold",cohortMode===k?"bg-emerald-500/25 text-emerald-200":"hover:bg-white/10")} onClick={()=>{setCohortMode(k);setSelectedBucket("all");setDetail(null);}}>{l}</button>)}</div>
+      <label className="block text-xs">Pipeline<select className="mt-1 w-full rounded-md bg-white p-2 text-slate-900" value={pipelineId} onChange={e=>{setPipelineId(e.target.value);setDetail(null);setSelectedBucket("all");}}><option value="all">Todos</option>{pipelines.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+      <label className="block text-xs">Origem<select className="mt-1 w-full rounded-md bg-white p-2 text-slate-900" value={biSource} onChange={e=>{setBiSource(e.target.value);setDetail(null);setSelectedBucket("all");}}><option value="all">Todas</option>{sources.map(x=><option key={x}>{x}</option>)}</select></label>
+      <label className="block text-xs">Qualificação<select className="mt-1 w-full rounded-md bg-white p-2 text-slate-900" value={biQualification} onChange={e=>{setBiQualification(e.target.value);setDetail(null);setSelectedBucket("all");}}><option value="all">Todas</option>{qualifications.map(x=><option key={x}>{x}</option>)}</select></label>
+      <label className="block text-xs">Data de aquisição / movimento<select className="mt-1 w-full rounded-md bg-white p-2 text-slate-900" value={chosen} onChange={e=>{setSelectedBucket(e.target.value);setDetail(null);}}><option value="all">Período completo</option>{cohortMode!=="position"&&entries.map(([d])=><option key={d} value={d}>{dateLabel(d)}</option>)}</select></label>
+      <Button className="w-full bg-[#00D084] text-[#071A3D] hover:bg-emerald-400" onClick={reset}>Limpar filtros</Button></aside>
+      <div className="min-w-0 space-y-3"><div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[{n:cohortMode==="position"?"Na entrada":"Leads captados",v:count("entrada"),c:"#7954CC"},{n:"Conectados",v:count("conectado"),c:"#2563EB"},{n:"Reuniões realizadas",v:count("realizada"),c:"#00B980"},{n:acquisition?"Conversão em venda":"Ganhos",v:acquisition?pct(count("ganho"),count("entrada")):count("ganho"),c:"#DB477E"}].map((m,i)=><div key={m.n} className={card}><div className="flex items-center gap-2"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white" style={{background:m.c}}>{["↗","◎","✓","◈"][i]}</span><div className="min-w-0"><p className="text-xs font-semibold text-muted-foreground">{m.n}</p><strong className="text-xl font-extrabold tabular-nums sm:text-2xl">{m.v}</strong></div></div></div>)}</div>
+      <div className="grid gap-3 2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <div className={card}><h2 className="text-lg font-extrabold">{acquisition?"Funil de conversão por aquisição":"Volume por etapa"}</h2><p className="mb-4 text-xs text-muted-foreground">{acquisition?"Jornada dos mesmos leads captados no período":"Passagens registradas por etapa"}</p><div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-3"><div className="space-y-1">{STEPS.map((k,i)=><button key={k} onClick={()=>open(k)} className="mx-auto flex h-14 flex-col items-center justify-center text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2" style={{width:(100-i*12)+"%",clipPath:"polygon(0 0,100% 0,92% 100%,8% 100%)",background:"linear-gradient(145deg,"+tones[i]+","+tones[i]+"dd)"}}><strong className="text-xl leading-tight">{count(k)}</strong>{acquisition&&<span className="text-xs">{pct(count(k),count("entrada"))}</span>}</button>)}</div><div className="space-y-1">{STEPS.map((k,i)=><button key={k} onClick={()=>open(k)} className="flex h-14 w-full items-center justify-between gap-1 border-b text-left hover:bg-muted/50"><span className="text-xs font-semibold"><span className="mr-1 inline-block h-2 w-2 rounded-full" style={{background:tones[i]}}/>{labels[k]}</span><span className="text-right text-sm font-bold">{acquisition?pct(count(k),count("entrada")):count(k)}{acquisition&&i>0&&<small className="block text-[10px] font-normal text-muted-foreground">{pct(transitions[i-1].both,transitions[i-1].base)} da anterior</small>}</span></button>)}</div></div><p className="mt-3 text-[10px] text-muted-foreground">Larguras esquemáticas. Clique nas etapas para consultar os leads.</p></div>
+      <div className="grid gap-3"><div className={card}><h3 className="font-extrabold">Conversão por origem</h3><p className="mb-3 text-xs text-muted-foreground">Reuniões realizadas por captação</p>{acquisition?[...sourceStats].sort((a,b)=>b[1].meet/b[1].total-a[1].meet/a[1].total).slice(0,8).map(([n,x])=><button key={n} onClick={()=>{setBiSource(biSource===n?"all":n);setDetail(null);}} className="mb-2 block w-full text-left"><div className="flex justify-between text-xs"><span>{n}</span><strong>{pct(x.meet,x.total)}</strong></div><div className="mt-1 h-2 rounded-full bg-muted"><div className="h-2 rounded-full bg-[#2563EB]" style={{width:x.meet/x.total*100+"%"}}/></div></button>):<p className="text-xs text-muted-foreground">Disponível na visão de aquisição.</p>}</div>
+      <div className={card}><h3 className="font-extrabold">Meta e desempenho</h3><div className="mt-3 flex flex-wrap items-center gap-4"><div className="relative w-32 shrink-0"><svg viewBox="0 0 140 85" className="w-full"><path d="M12 72 A58 58 0 0 1 128 72" stroke="#e2e8f0" strokeWidth="12" fill="none" strokeLinecap="round"/><path d="M12 72 A58 58 0 0 1 128 72" pathLength="100" stroke="#00B980" strokeWidth="12" fill="none" strokeLinecap="round" strokeDasharray={(acquisition&&targetRate!==null?Math.min(100,targetRate):0)+" 100"}/><text x="70" y="62" textAnchor="middle" fontSize="20" fontWeight="bold" fill="currentColor">{acquisition&&targetRate!==null?fmtPct(targetRate):"—"}</text></svg><p className="text-center text-[10px] text-muted-foreground">{acquisition&&target?count("realizada")+" de "+target:"Meta não configurada / aplicável"}</p></div><div className="flex-1 space-y-2">{keys.slice(6).map((k,i)=><button key={k} onClick={()=>open(k)} className="flex w-full justify-between gap-2 text-xs"><span><span className="mr-1 inline-block h-2 w-2 rounded-full" style={{background:["#F59E0B","#EF6476","#7954CC"][i]}}/>{labels[k]}</span><strong>{count(k)}</strong></button>)}</div></div></div></div>
+      {cohortMode!=="position"&&<div className={card}><div className="flex flex-wrap justify-between gap-2"><div><h3 className="font-extrabold">Evolução da aquisição</h3><p className="text-xs text-muted-foreground">Captados (azul) · Reuniões (verde)</p></div><div className="flex gap-1">{([["day","Dia"],["week","Semana"],["month","Mês"]] as const).map(([k,l])=><Button key={k} size="sm" variant={grouping===k?"secondary":"ghost"} onClick={()=>{setGrouping(k);setSelectedBucket("all");setDetail(null);}}>{l}</Button>)}</div></div><div className="mt-3 overflow-x-auto"><div className="flex min-w-full items-end gap-1" style={{width:entries.length*48+"px"}}>{entries.map(([d,row])=>{const n=row.get("entrada")?.size??0,m=row.get("realizada")?.size??0;return <button key={d} title={dateLabel(d)+" · "+n+" captados · "+m+" reuniões"} onClick={()=>{setSelectedBucket(chosen===d?"all":d);setDetail(null);}} className={cn("flex min-w-[44px] flex-1 flex-col items-center rounded-lg p-1",chosen===d?"bg-emerald-500/10 ring-1 ring-emerald-500":"hover:bg-muted")}><span className="text-xs font-bold">{n}</span><div className="flex h-24 w-full items-end justify-center gap-1"><div className="w-[38%] rounded-t bg-[#2563EB]" style={{height:n/graphMax*100+"%"}}/><div className="w-[38%] rounded-t bg-[#00B980]" style={{height:m/graphMax*100+"%"}}/></div><span className="mt-1 text-[10px]">{dateLabel(d).slice(0,5)}</span></button>;})}</div></div></div>}
+      <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-slate-900 dark:bg-emerald-950 dark:text-white"><h3 className="font-extrabold"><span className="text-emerald-600">✦</span> Diagnóstico comercial</h3><p className="mt-2 text-sm font-semibold">{acquisition?count("entrada")-count("conectado")+" leads sem conexão registrada":"Visão de movimentação ou posição atual"}</p><p className="mt-2 text-xs">{acquisition&&bottleneck?"Menor passagem registrada: "+labels[bottleneck.prev]+" → "+labels[bottleneck.k]+" ("+pct(bottleneck.both,bottleneck.base)+").":"Selecione aquisição para analisar gargalos."}</p><p className="mt-2 text-[10px] opacity-70">Diagnóstico calculado, sem uso de IA.</p></div>
       </div>
-      {acquisition&&<div className="grid gap-4 lg:grid-cols-2"><div className="rounded-2xl border p-4"><h3 className="mb-3 font-extrabold">Eficiência comercial</h3>{transitions.map(t=><div key={t.k} className="mb-3"><div className="flex justify-between gap-2 text-xs"><span>{labels[t.prev]} → {labels[t.k]}</span><strong>{pct(t.both,t.base)}</strong></div><div className="mt-1 h-2 rounded-full bg-muted"><div className="h-2 rounded-full bg-emerald-500" style={{width:(t.base?t.both/t.base*100:0)+"%"}}/></div></div>)}</div><div className="rounded-2xl bg-[#071A3D] p-5 text-white"><p className="text-xs font-bold uppercase tracking-wider text-[#35E6AA]">Diagnóstico comercial</p><h3 className="mt-3 text-lg font-bold">{count("entrada")-count("conectado")} leads sem passagem registrada pela conexão</h3><p className="mt-3 text-sm text-blue-100">{bottleneck?"Menor passagem registrada: "+labels[bottleneck.prev]+" → "+labels[bottleneck.k]+" ("+pct(bottleneck.both,bottleneck.base)+").":"Ainda não há dados suficientes para identificar gargalos."}</p><p className="mt-4 text-xs text-blue-200">Indicadores calculados a partir do histórico disponível.</p></div></div>}
-      {detail&&<div className="rounded-xl border p-4"><div className="flex items-center justify-between"><strong>{detail.label} · {detail.ids.length} leads</strong><Button size="sm" variant="ghost" onClick={()=>setDetail(null)}>Fechar</Button></div><div className="max-h-64 overflow-y-auto">{detail.ids.map(id=><div key={id} className="border-b py-2 text-sm">{byLead.get(id)?.name??id}</div>)}</div></div>}
-      <p className="text-xs text-muted-foreground">Histórico disponível, sem presumir etapas anteriores. O filtro por pipeline considera a localização atual do lead.</p>
-    </Panel>;
+      {detail&&<div className={card}><div className="flex justify-between"><strong>{detail.label} · {detail.ids.length} leads</strong><Button size="sm" variant="ghost" onClick={()=>setDetail(null)}>Fechar</Button></div><div className="max-h-64 overflow-y-auto">{detail.ids.filter(id=>allowed.has(id)).map(id=><div key={id} className="border-b py-2 text-sm">{byLead.get(id)?.name??id}</div>)}</div></div>}
+      <p className="text-xs text-muted-foreground">Histórico disponível, sem presumir etapas anteriores. Pipeline conforme localização atual. Metas configuradas não são rateadas por filtros.</p></div></div>;
   })();
 
   if (view === "funil") {
@@ -619,11 +640,11 @@ export function SalesDashboard() {
       <div className="flex flex-col gap-4 sm:gap-5">
         {header}
         {cohortPanel}
-        <FunnelDashboard
+        <details className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-semibold">Relatório de objetivos (visão anterior)</summary><FunnelDashboard
           f={goalFunnel.cur}
           prev={goalFunnel.prev}
           onOpenGoals={() => (isAll ? toast.info("Os objetivos são de cada pipeline: escolha um pipeline no seletor para editar.") : setGoalsOpen(true))}
-        />
+        /></details>
         {goalsDialog}
       </div>
     );
@@ -664,7 +685,6 @@ export function SalesDashboard() {
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
       {header}
-      {cohortPanel}
       {goalsDialog}
 
       {/* Indicadores principais */}
