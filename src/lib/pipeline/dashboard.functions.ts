@@ -17,6 +17,7 @@ export const pipelineDashboard = createServerFn({ method: "GET" })
         from: z.string().optional(),
         to: z.string().optional(),
         organizationId: uuid.optional(),
+        includeHistory: z.boolean().optional(),
       })
       .parse(d ?? {}),
   )
@@ -121,21 +122,20 @@ export const pipelineDashboard = createServerFn({ method: "GET" })
     };
 
     const allTime = !data.from && !data.to;
-    leads = await fetchRange(data.from, data.to);
-
-    // Período anterior de mesma duração, para comparação
-    if (data.from && data.to) {
-      const start = new Date(`${data.from}T00:00:00Z`);
-      const end = new Date(`${data.to}T00:00:00Z`);
-      const days = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86400000) + 1);
-      const prevEnd = new Date(start.getTime() - 86400000);
-      const prevStart = new Date(prevEnd.getTime() - (days - 1) * 86400000);
-      const iso = (d: Date) => d.toISOString().slice(0, 10);
-      previousLeads = await fetchRange(iso(prevStart), iso(prevEnd));
-    }
-
-    // Todos os leads atualmente no pipeline (sem filtro de data)
-    const allLeads = allTime ? leads : await fetchRange();
+    const previousRange = async () => {
+      if (!data.from || !data.to) return [] as Row[];
+      const start = new Date(data.from+"T00:00:00Z");
+      const end = new Date(data.to+"T00:00:00Z");
+      const days = Math.max(1, Math.round((end.getTime()-start.getTime())/86400000)+1);
+      const iso = (d:Date)=>d.toISOString().slice(0,10);
+      return fetchRange(iso(new Date(start.getTime()-days*86400000)),iso(new Date(start.getTime()-86400000)));
+    };
+    const [periodRows, priorRows, fullRows] = await Promise.all([
+      fetchRange(data.from,data.to), previousRange(), allTime ? Promise.resolve(null) : fetchRange()
+    ]);
+    leads=periodRows;
+    previousLeads=priorRows;
+    const allLeads=fullRows??leads;
 
     // Quando cada lead entrou numa etapa de ganho (histórico gravado pelo gatilho de etapa).
     // Usado no gráfico de evolução e nos ganhos fechados no período.
@@ -175,13 +175,33 @@ export const pipelineDashboard = createServerFn({ method: "GET" })
     // e os objetivos definidos para este pipeline.
     const stageHistory: Record<string, string[]> = {};
     const movementEvents: {lead_id:string;stage_id:string;created_at:string}[] = [];
-    const ids = [...new Set([...allLeads, ...previousLeads].map(l=>l.id))];
-    for(let i=0;i<ids.length;i+=200){
-      const ev=await fetchAllRows(()=>supabase.from("lead_events").select("id,lead_id,meta,created_at").eq("kind","stage_changed").in("lead_id",ids.slice(i,i+200)).order("created_at").order("id"));
-      for(const e of ev as {lead_id:string;meta:any;created_at:string}[]){
-        const arr=(stageHistory[e.lead_id]??=[]);
-        if(e.meta?.from)arr.push(e.meta.from);
-        if(e.meta?.to){arr.push(e.meta.to);movementEvents.push({lead_id:e.lead_id,stage_id:e.meta.to,created_at:e.created_at});}
+    if(data.includeHistory !== false){
+      const cohortIds = new Set([...leads,...previousLeads].map(l=>l.id));
+      const ids = [...new Set(allLeads.map(l=>l.id).concat([...cohortIds]))];
+      const chunks:string[][]=[];
+      for(let i=0;i<ids.length;i+=200)chunks.push(ids.slice(i,i+200));
+      const fromISO=data.from?new Date(data.from+"T00:00:00-03:00").toISOString():null;
+      const toISO=data.to?new Date(new Date(data.to+"T00:00:00-03:00").getTime()+86400000).toISOString():null;
+      for(let i=0;i<chunks.length;i+=4){
+        await Promise.all(chunks.slice(i,i+4).map(async chunk=>{
+          const historical=chunk.filter(id=>cohortIds.has(id));
+          const movementOnly=chunk.filter(id=>!cohortIds.has(id));
+          const read=async (group:string[],limited:boolean)=>{
+            if(!group.length)return;
+            const ev=await fetchAllRows(()=>{
+              let q=supabase.from("lead_events").select("id,lead_id,meta,created_at").eq("kind","stage_changed").in("lead_id",group);
+              if(limited&&fromISO)q=q.gte("created_at",fromISO);
+              if(limited&&toISO)q=q.lt("created_at",toISO);
+              return q.order("created_at").order("id");
+            });
+            for(const e of ev as {lead_id:string;meta:any;created_at:string}[]){
+              if(!limited){const arr=(stageHistory[e.lead_id]??=[]);if(e.meta?.from&&!arr.includes(e.meta.from))arr.push(e.meta.from);if(e.meta?.to&&!arr.includes(e.meta.to))arr.push(e.meta.to);}
+              if(e.meta?.to&&(!fromISO||Date.parse(e.created_at)>=Date.parse(fromISO))&&(!toISO||Date.parse(e.created_at)<Date.parse(toISO)))movementEvents.push({lead_id:e.lead_id,stage_id:e.meta.to,created_at:e.created_at});
+            }
+          };
+          await read(historical,false);
+          await read(movementOnly,true);
+        }));
       }
     }
     let goals = null as Awaited<ReturnType<typeof import("./funnel-goals.server").readFunnelGoals>> | null;
