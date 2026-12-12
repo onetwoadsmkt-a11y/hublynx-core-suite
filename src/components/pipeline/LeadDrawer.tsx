@@ -1,3 +1,4 @@
+import { LeadJourneyButton } from "@/components/pipeline/LeadJourneyButton";
 import { DuplicateBadge } from "@/components/pipeline/DuplicateLeadDialog";
 import { ReopenWonLeadDialog } from "@/components/pipeline/ReopenWonLeadDialog";
 import { useDraft } from "@/lib/persist/draft";
@@ -498,7 +499,7 @@ export function LeadDrawer({
                     score={leadScore}
                     className="h-6 rounded-full bg-white px-2.5 text-[11px] shadow-sm"
                   />
-                  <DuplicateBadge lead={lead as never} />
+                  <DuplicateBadge lead={lead as never} /><LeadJourneyButton key={lead.id} leadId={lead.id}/>
                   {activeOrganizationId === "bb176c8f-59db-4d67-89ba-9ef29767ae29" && (
                     <Button size="sm" variant="secondary" className="bg-[#00D084] text-[#071A3D] font-semibold shadow-sm hover:bg-[#00B875] hover:text-[#071A3D] focus-visible:ring-[#00D084]" onClick={() => { aiAnalysis.reset(); setAiLeadId(lead.id); }}>
                       <Zap className="mr-1 h-4 w-4" /> Analisar com Core AI
