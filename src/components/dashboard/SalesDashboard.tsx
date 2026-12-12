@@ -107,21 +107,34 @@ export function SalesDashboard() {
   };
 
   // Situação atual: recarrega sozinho a cada minuto e ao voltar para a aba.
-  const { data, isLoading, isFetching, dataUpdatedAt, refetch } = useQuery({
+  const { data: baseData, isLoading, isFetching: baseFetching, dataUpdatedAt, refetch: refetchBase } = useQuery({
     queryKey: ["comercial-dashboard", pipelineId, allTime ? "all" : from, allTime ? "all" : to, activeOrganizationId ?? "none"],
     queryFn: () =>
       dashFn({
         data: {
           pipelineId,
+          includeHistory: false,
           ...(allTime ? {} : { from, to }),
           ...(activeOrganizationId ? { organizationId: activeOrganizationId } : {}),
         },
       }),
-    staleTime: 30_000,
-    refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
+    staleTime: 300_000,
+    refetchInterval: 300_000,
+    refetchOnWindowFocus: false,
     enabled: !wsLoading,
   });
+
+  const history = useQuery({
+    queryKey: ["comercial-dashboard-history", pipelineId, allTime ? "all" : from, allTime ? "all" : to, activeOrganizationId ?? "none"],
+    queryFn: () => dashFn({data:{pipelineId,includeHistory:true,...(allTime?{}:{from,to}),...(activeOrganizationId?{organizationId:activeOrganizationId}:{})}}),
+    enabled: !!baseData && view==="funil" && !wsLoading,
+    staleTime:300_000,
+    refetchInterval:300_000,
+    refetchOnWindowFocus:false,
+  });
+  const data = view==="funil" && history.data ? history.data : baseData;
+  const isFetching = baseFetching || (view==="funil" && history.isFetching);
+  const refetch = () => {void refetchBase();if(view==="funil")void history.refetch();};
 
   const pipelines = data?.pipelines ?? [];
   const current = data?.pipeline ?? null;
@@ -652,12 +665,12 @@ export function SalesDashboard() {
     return (
       <div className="flex flex-col gap-4 sm:gap-5">
         {header}
-        {cohortPanel}
-        <details className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-semibold">Relatório de objetivos (visão anterior)</summary><FunnelDashboard
+        {history.isError ? <div className="rounded-xl border p-4 text-sm">Não foi possível carregar o histórico comercial. <Button variant="outline" onClick={()=>history.refetch()}>Tentar novamente</Button></div> : !history.data ? <div className="rounded-xl border p-5"><p className="mb-3 text-sm text-muted-foreground">Carregando histórico e indicadores do funil…</p><Skeleton className="h-48 w-full"/></div> : cohortPanel}
+        {history.data && <details className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-semibold">Relatório de objetivos (visão anterior)</summary><FunnelDashboard
           f={goalFunnel.cur}
           prev={goalFunnel.prev}
           onOpenGoals={() => (isAll ? toast.info("Os objetivos são de cada pipeline: escolha um pipeline no seletor para editar.") : setGoalsOpen(true))}
-        /></details>
+        /></details>}
         {goalsDialog}
       </div>
     );
