@@ -80,6 +80,7 @@ export const startSubscription = createServerFn({ method: "POST" })
       .object({
         organizationId: z.string().uuid(),
         cycle: z.enum(["mensal", "anual"]),
+        method: z.enum(["PIX","BOLETO"]).default("PIX"),
         name: z.string().trim().min(3).max(120),
         document: z.string().trim().min(11).max(20),
         email: z.string().trim().email().max(160),
@@ -98,7 +99,8 @@ export const startSubscription = createServerFn({ method: "POST" })
     if (!org) throw new Error("Empresa não encontrada.");
     if (org.status === "suspended") throw new Error("O acesso desta empresa está suspenso. Fale com o suporte do Core pelo WhatsApp.");
 
-    const { asaas, AsaasError } = await import("./asaas.server");
+    const { asaas, AsaasError, asaasEnvironment } = await import("./asaas.server");
+    if(asaasEnvironment() !== "sandbox" && process.env.CORE_BILLING_LIVE !== "true") throw new Error("Cobranças de produção ainda não autorizadas.");
     const plan = PLANS[data.cycle as BillingCycle];
 
     const subRes = await db.from("subscriptions").select(SUB_COLS).eq("organization_id", org.id).maybeSingle();
@@ -126,7 +128,7 @@ export const startSubscription = createServerFn({ method: "POST" })
 
     // Fatura antiga sem pagar (outro ciclo), atrasada ou cancelada: encerra a antiga no Asaas antes de criar a nova.
     if (sub?.asaas_subscription_id) {
-      await asaas(`/subscriptions/${sub.asaas_subscription_id}`, { method: "DELETE" }).catch(() => null);
+      throw new Error("Existe uma assinatura anterior. Regularize a cobrança existente antes de contratar outra.");
     }
 
     try {
@@ -149,7 +151,7 @@ export const startSubscription = createServerFn({ method: "POST" })
         method: "POST",
         body: {
           customer: customerId,
-          billingType: "UNDEFINED",
+          billingType: data.method,
           value: plan.price,
           nextDueDate: todayBR(),
           cycle: plan.asaasCycle,
@@ -190,4 +192,22 @@ export const startSubscription = createServerFn({ method: "POST" })
       if (e instanceof AsaasError) throw new Error(`Não foi possível criar a cobrança: ${e.message}`);
       throw e;
     }
+  });
+
+export const getTransparentPayment = createServerFn({method:"POST"})
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d:unknown)=>z.object({organizationId:z.string().uuid()}).parse(d))
+  .handler(async ({data,context})=>{
+    const db=await adminClient();
+    if(!(await membership(db,data.organizationId,context.userId))?.isAdmin)throw new Error("Acesso restrito ao administrador.");
+    const {data:sub,error}=await db.from("subscriptions").select("asaas_subscription_id,asaas_customer_id").eq("organization_id",data.organizationId).maybeSingle();
+    if(error)throw new Error("Não foi possível consultar a assinatura.");
+    if(!sub?.asaas_subscription_id)return null;
+    const {asaas}=await import("./asaas.server");
+    const list=await asaas<{data:{id:string;customer:string;status:string;billingType:string;value:number;dueDate:string}[]}>(`/subscriptions/${encodeURIComponent(sub.asaas_subscription_id)}/payments?limit=100`);
+    const p=list.data.filter(p=>p.customer===sub.asaas_customer_id&&["PENDING","OVERDUE"].includes(p.status)).sort((a,b)=>a.dueDate.localeCompare(b.dueDate))[0];
+    if(!p)return null;
+    const pix=p.billingType==="PIX"?await asaas<{encodedImage:string;payload:string;expirationDate:string}>(`/payments/${p.id}/pixQrCode`):null;
+    const boleto=p.billingType==="BOLETO"?await asaas<{identificationField:string;barCode:string}>(`/payments/${p.id}/identificationField`):null;
+    return {id:p.id,value:p.value,dueDate:p.dueDate,method:p.billingType,pix,boleto};
   });
