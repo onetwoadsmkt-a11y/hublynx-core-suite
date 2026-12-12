@@ -41,7 +41,7 @@ import { WorkspaceSwitcher } from "@/components/workspaces/WorkspaceSwitcher";
 import { PriorityAlertModal, usePriorityAlerts } from "@/components/tasks/PriorityAlerts";
 import { LeadCardHost } from "@/components/pipeline/LeadCardHost";
 import { OfflineBanner } from "@/components/OfflineBanner";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Sparkles } from "lucide-react";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 
 function HeaderInstallModule() {
@@ -133,6 +133,8 @@ export function useNavModel() {
 
 function SidebarNav({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const href = useRouterState({select:s=>s.location.href});
+  const coreActive = pathname === "/configuracoes" && new URLSearchParams(href.split("?")[1]?.split("#")[0]??"").get("tab")==="core-ai";
   const prioritySearch = useRouterState({ select: (s) => (s.location.search as { prioridade?: number }).prioridade });
   const { count: priorityCount } = usePriorityAlerts();
   const listMods = useServerFn(listUserModules);
@@ -176,6 +178,7 @@ function SidebarNav({ onNavigate, collapsed = false }: { onNavigate?: () => void
                   {group.section}
                 </span>
               ))}
+            {group.section === "Administração" && !projectOnly && org.activeOrg?.id === "bb176c8f-59db-4d67-89ba-9ef29767ae29" && <a href="/configuracoes?tab=core-ai" onClick={onNavigate} aria-label="Core AI" aria-current={coreActive?"page":undefined} className={`flex items-center gap-3 rounded-lg py-2.5 text-sm font-semibold transition-colors ${collapsed?"justify-center px-2":"px-3"} ${coreActive?"bg-[#008F65] text-white":"bg-[#00594D] text-white hover:bg-[#007F65]"}`}><Sparkles className="h-5 w-5 shrink-0 text-[#35F5B0]"/>{!collapsed&&<span>Core AI</span>}</a>}
             {group.items.map((item) => {
               // Agenda: Lista/Kanban (/tarefas) e calendário (/agenda) acendem o mesmo item.
               const active =
