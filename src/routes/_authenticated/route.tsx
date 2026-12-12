@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, redirect, useRouterState } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { rememberNext } from "@/lib/auth-redirect";
+import { CoreAIChat } from "@/components/CoreAIChat";
 import { AppShell } from "@/components/AppShell";
 import { ModuleManifest } from "@/components/modules/ModuleManifest";
 import { ModuleGate } from "@/components/modules/ModuleGate";
@@ -60,6 +61,7 @@ function AuthenticatedLayout() {
         <AccessGate>
           <ModuleGate>
             <Outlet />
+            <CoreAIChat />
           </ModuleGate>
         </AccessGate>
       </AppShell>
