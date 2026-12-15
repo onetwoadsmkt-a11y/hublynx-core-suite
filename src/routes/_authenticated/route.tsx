@@ -10,7 +10,8 @@ import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Sparkles, Target, Zap, Users, Clock } from "lucide-react";
 import coreLogo from "@/assets/core-suite-logo.svg";
-import { WorkspaceProvider, useWorkspace } from "@/hooks/useWorkspace";
+import { WorkspaceProvider } from "@/hooks/useWorkspace";
+import { useCoreAI } from "@/hooks/useCoreAI";
 import { BrandTheme } from "@/components/BrandTheme";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -70,8 +71,7 @@ function AuthenticatedLayout() {
 }
 
 function CoreAILaunch({ userId }: { userId: string }) {
-  const { activeOrganizationId, isLoading } = useWorkspace();
-  const eligible = !isLoading && activeOrganizationId === "bb176c8f-59db-4d67-89ba-9ef29767ae29";
+  const eligible = useCoreAI();
   const key = "core-ai-launch-v1:" + userId;
   const [open, setOpen] = useState(false);
   useEffect(() => {

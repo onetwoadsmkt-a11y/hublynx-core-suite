@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useWorkspace } from "@/hooks/useWorkspace";
+import { MyPlans } from "@/components/billing/MyPlans";
 import { getBillingStatus, startSubscription, getTransparentPayment } from "@/lib/billing/billing.functions";
 import { PLANS, PLAN_FEATURES, brl, validDocument, type BillingCycle } from "@/lib/billing/plans";
 
@@ -44,7 +45,12 @@ function SubscriptionPage() {
     return (
       <p className="p-6 text-sm">Selecione sua empresa fora do modo de suporte para consultar a assinatura.</p>
     );
-  return <Checkout key={org.id} id={org.id} />;
+  return (
+    <>
+      <MyPlans organizationId={org.id} />
+      <Checkout key={org.id} id={org.id} />
+    </>
+  );
 }
 
 function Checkout({ id }: { id: string }) {

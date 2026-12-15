@@ -8,6 +8,7 @@ import { getMyOrgAccess, type OrgSummary } from "@/lib/org/org.functions";
 import { trialHasExpired } from "@/lib/org/trial-rules";
 
 const STORAGE_KEY = "hublynx-active-organization";
+const SUPPORT_KEY = "hublynx-support-organization";
 /** Cache legado apagado ao sair; a marca exibida vem da empresa validada. */
 export const BRAND_CACHE_KEY = "hublynx-brand-cache";
 
@@ -128,29 +129,32 @@ export function WorkspaceProvider({ children, userId }: { children: ReactNode; u
     [data],
   );
 
+  const isSuper = !!data?.isSuperAdmin;
+  // Conta da plataforma: abre na Central Administrativa, sem empresa. Ela entra numa
+  // empresa só pelo modo suporte, escolhido na hora (fica na aba, não volta sozinho).
+  const [supportId, setSupportId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    try { return sessionStorage.getItem(`${SUPPORT_KEY}:${userId}`); } catch { return null; }
+  });
+
   // Valida a empresa persistida; se o usuário não pertence mais, escolhe uma válida.
   const activeOrganization = useMemo(() => {
     if (organizations.length === 0) return null;
-    // sem escolha salva: a empresa da própria conta (nunca um assinante em modo suporte)
-    const org =
-      organizations.find((o) => o.id === selectedId) ??
-      organizations.find((o) => !o.support) ??
-      organizations[0];
+    const org = isSuper
+      ? organizations.find((o) => o.id === supportId) ?? null
+      : organizations.find((o) => o.id === selectedId) ?? organizations[0];
     if (!org) return null;
     return org.status === "trial" && trialHasExpired(org.trialExpiresAt)
       ? { ...org, status: "expired", modules: [] } : org;
-  }, [organizations, selectedId]);
-
-
+  }, [organizations, selectedId, supportId, isSuper]);
 
   // Administrador da plataforma: o banco só mostra os dados da empresa escolhida
   // (modo suporte para assinantes; a própria empresa sem mistura).
-  const isSuper = !!data?.isSuperAdmin;
   const [supportSynced, setSupportSynced] = useState<string | null>(null);
   useEffect(() => {
-    if (!isSuper || !activeOrganization) return;
-    const target = activeOrganization.support ? activeOrganization.id : null;
-    const key = target ?? `own:${activeOrganization.id}`;
+    if (!isSuper || isLoading) return;
+    const target = activeOrganization?.id ?? null;
+    const key = target ?? "central";
     if (supportSynced === key) return;
     let alive = true;
     (supabase as any)
@@ -163,7 +167,7 @@ export function WorkspaceProvider({ children, userId }: { children: ReactNode; u
     return () => {
       alive = false;
     };
-  }, [isSuper, activeOrganization?.id, activeOrganization?.support, supportSynced, qc]);
+  }, [isSuper, isLoading, activeOrganization?.id, supportSynced, qc]);
 
   useEffect(() => {
     if (!activeOrganization || typeof window === "undefined") return;
@@ -178,20 +182,31 @@ export function WorkspaceProvider({ children, userId }: { children: ReactNode; u
   }, [activeOrganization?.id, activeOrganization?.logoUrl, activeOrganization?.brandColor, activeOrganization?.darkStyle]);
 
   useEffect(() => {
-    if (!activeOrganization) return;
+    if (!activeOrganization || isSuper) return;
     if (activeOrganization.id !== selectedId) setSelectedId(activeOrganization.id);
     if (typeof window !== "undefined") localStorage.setItem(`${STORAGE_KEY}:${userId}`, activeOrganization.id);
-  }, [activeOrganization, selectedId]);
+  }, [activeOrganization, selectedId, isSuper]);
 
   const setActiveOrganization = useCallback(
     (id: string) => {
+      if (isSuper) {
+        const next = id && organizations.some((org) => org.id === id) ? id : null;
+        if (next === supportId) return;
+        setSupportId(next);
+        try {
+          if (next) sessionStorage.setItem(`${SUPPORT_KEY}:${userId}`, next);
+          else sessionStorage.removeItem(`${SUPPORT_KEY}:${userId}`);
+        } catch { /* ignora */ }
+        qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "my-org-access" });
+        return;
+      }
       if (id === selectedId || !organizations.some((org) => org.id === id)) return;
       setSelectedId(id);
       if (typeof window !== "undefined") localStorage.setItem(`${STORAGE_KEY}:${userId}`, id);
       // Troca de empresa refaz todas as telas dependentes de dados da empresa.
       qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "my-org-access" });
     },
-    [qc, selectedId, userId, organizations],
+    [qc, selectedId, supportId, isSuper, userId, organizations],
   );
 
   const value: WorkspaceContextValue = {

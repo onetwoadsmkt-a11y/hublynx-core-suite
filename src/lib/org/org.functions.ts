@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { effectiveModules } from "./access-rules";
+import { withLegacyModules } from "./modules-map";
 import { billingBlocked, type BillingState } from "@/lib/billing/plans";
 import { trialHasExpired } from "./trial-rules";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -58,10 +59,10 @@ export const getMyOrgAccess = createServerFn({ method: "GET" })
       ((modRows ?? []) as any[]).map((m) => [m.id as string, { code: m.code, active: m.active }]),
     );
 
+    const catalog = new Set<string>(((modRows ?? []) as any[]).map((m) => m.code as string));
     let orgRows: any[] = [];
     let roleByOrg = new Map<string, string>();
 
-    const memberOf = new Set<string>();
     if (isSuperAdmin) {
       // lista todas as empresas pelo servidor (as regras do banco mostram só a empresa atendida)
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -70,12 +71,6 @@ export const getMyOrgAccess = createServerFn({ method: "GET" })
       if (error) throw new Error("Não foi possível carregar empresas.");
       orgRows = (data ?? []) as any[];
       for (const o of orgRows) roleByOrg.set(o.id, "super_admin");
-      const { data: mine } = await sa
-        .from("organization_members")
-        .select("organization_id")
-        .eq("user_id", userId)
-        .eq("status", "active");
-      for (const m of (mine ?? []) as any[]) memberOf.add(m.organization_id);
     } else {
       const { data: members, error: memberError } = await admin
         .from("organization_members")
@@ -182,13 +177,15 @@ export const getMyOrgAccess = createServerFn({ method: "GET" })
         status: status ?? "active",
         trialExpiresAt: o.trial_expires_at ?? null,
         role,
-        modules: effectiveModules(status, enabled, role, allowed),
+        modules: withLegacyModules(effectiveModules(status, enabled, role, allowed), catalog, o.id),
         logoUrl: o.logo_url ?? null,
         brandColor: o.brand_color ?? null,
         darkStyle: ((v) => (v === "preto" || v === "cards" ? v : "marca"))(darkStyle.get(o.id)),
         darkText: darkExtra.get(o.id)?.text === "marca" ? "marca" : "branco",
         logoDarkUrl: darkExtra.get(o.id)?.logo ?? null,
-        support: isSuperAdmin && !memberOf.has(o.id),
+        // A conta da plataforma só administra: toda empresa aberta por ela é modo suporte
+        // (inclusive as em que ainda é membro), nunca "a minha empresa" misturada.
+        support: isSuperAdmin,
       };
     });
 

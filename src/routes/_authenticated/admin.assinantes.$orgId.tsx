@@ -1,0 +1,610 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { ArrowLeft, Database, ExternalLink, HardDrive, LifeBuoy, RefreshCw, Sparkles, UserPlus } from "lucide-react";
+import { toast } from "sonner";
+import {
+  getSubscriberDetail, measureSubscriberUsage, saveAiPlan, saveSubscriberPlan, type SubscriberDetail,
+} from "@/lib/platform/subscribers.functions";
+import {
+  addOrgMemberByEmail, saveOrganization, setOrganizationModule, setOrgMembership, setOrgStoragePackage, setUserModulePermission,
+} from "@/lib/platform/platform.functions";
+import { ORG_MODULE_HINTS, ORG_MODULE_LABELS, type CoreModuleCode } from "@/lib/org/modules-map";
+import { aiLevel, aiPercent, monthLabelBR } from "@/lib/ai/core-ai-plan";
+import { useWorkspace } from "@/hooks/useWorkspace";
+import { StateBadge, UsageBar, brl, dateBR, dateTimeBR, mb, planLabel } from "@/components/admin/subscriber-ui";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+export const Route = createFileRoute("/_authenticated/admin/assinantes/$orgId")({
+  head: () => ({ meta: [{ title: "Assinante — Central Administrativa" }] }),
+  component: SubscriberPage,
+});
+
+const TABS = [
+  { v: "empresa", label: "Empresa e status" },
+  { v: "usuarios", label: "Usuários" },
+  { v: "cobranca", label: "Cobrança" },
+  { v: "consumo", label: "Consumo" },
+  { v: "modulos", label: "Módulos e Core AI" },
+] as const;
+
+const ROLE_LABEL: Record<string, string> = { org_admin: "Administrador", user: "Usuário", guest: "Cliente (portal)" };
+const EVENT_LABEL: Record<string, string> = {
+  PAYMENT_CREATED: "Cobrança criada",
+  PAYMENT_RECEIVED: "Pagamento recebido",
+  PAYMENT_CONFIRMED: "Pagamento confirmado",
+  PAYMENT_OVERDUE: "Pagamento atrasado",
+  PAYMENT_DELETED: "Cobrança removida",
+  PAYMENT_REFUNDED: "Pagamento estornado",
+  SUBSCRIPTION_CREATED: "Assinatura criada",
+  SUBSCRIPTION_DELETED: "Assinatura cancelada",
+  SUBSCRIPTION_INACTIVATED: "Assinatura inativada",
+};
+
+function SubscriberPage() {
+  const { orgId } = Route.useParams();
+  const fn = useServerFn(getSubscriberDetail);
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ["subscriber-detail", orgId],
+    queryFn: () => fn({ data: { orgId } }),
+  });
+  const [tab, setTab] = useState<string>("empresa");
+  const { setActiveOrganization } = useWorkspace();
+  const navigate = useNavigate();
+
+  if (isLoading) return <p className="text-sm text-muted-foreground">Carregando assinante…</p>;
+  if (isError || !data)
+    return (
+      <p className="text-sm">
+        Não foi possível carregar.{" "}
+        <button className="underline" onClick={() => refetch()}>Tentar de novo</button>
+      </p>
+    );
+
+  const d = data;
+  return (
+    <div className="space-y-5">
+      <Link to="/admin/assinantes" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="h-4 w-4" /> Assinantes
+      </Link>
+
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="truncate text-2xl font-semibold tracking-tight">{d.org.name}</h1>
+            <StateBadge state={d.state} />
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {planLabel(d.subscription?.plan) ?? "Sem plano"} · {d.members.filter((m) => m.status === "active" && m.role !== "guest").length} usuário(s) ·
+            cliente desde {dateBR(d.subscription?.started_at ?? d.org.created_at)}
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          onClick={() => {
+            setActiveOrganization(d.org.id);
+            void navigate({ to: "/dashboard" });
+          }}
+        >
+          <LifeBuoy className="mr-2 h-4 w-4" /> Abrir em modo suporte
+        </Button>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Kpi label="Mensalidade" value={d.subscription?.price_monthly ? brl(d.subscription.price_monthly) : "—"} sub={d.subscription?.via_asaas ? "pelo Asaas" : "contrato direto"} />
+        <Kpi label="Usuários" value={`${d.members.filter((m) => m.status === "active" && m.role !== "guest").length}${d.org.contracted_users ? ` / ${d.org.contracted_users}` : ""}`} sub="ativos / contratados" />
+        <Kpi label="Banco de dados" value={mb(d.usage.database_mb)} sub={`de ${mb(d.usage.database_limit_mb)}`} bar={[d.usage.database_mb, d.usage.database_limit_mb]} />
+        <Kpi
+          label="Core AI no mês"
+          value={d.modules.some((m) => m.code === "core_ai" && m.enabled) ? `${d.ai.used} / ${d.ai.quota}` : "—"}
+          sub={d.modules.some((m) => m.code === "core_ai" && m.enabled) ? "análises usadas / franquia" : "não contratado"}
+          bar={d.modules.some((m) => m.code === "core_ai" && m.enabled) ? [d.ai.used, d.ai.quota] : undefined}
+        />
+      </div>
+
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList className="h-auto flex-wrap justify-start">
+          {TABS.map((t) => (
+            <TabsTrigger key={t.v} value={t.v}>{t.label}</TabsTrigger>
+          ))}
+        </TabsList>
+        <TabsContent value="empresa" className="mt-4"><CompanyTab d={d} /></TabsContent>
+        <TabsContent value="usuarios" className="mt-4"><UsersTab d={d} /></TabsContent>
+        <TabsContent value="cobranca" className="mt-4"><BillingTab d={d} /></TabsContent>
+        <TabsContent value="consumo" className="mt-4"><UsageTab d={d} /></TabsContent>
+        <TabsContent value="modulos" className="mt-4"><ModulesTab d={d} /></TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function Kpi({ label, value, sub, bar }: { label: string; value: string; sub: string; bar?: [number, number] }) {
+  return (
+    <Card className="rounded-2xl p-4">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
+      <p className="text-xs text-muted-foreground">{sub}</p>
+      {bar && <UsageBar used={bar[0]} limit={bar[1]} className="mt-2" />}
+    </Card>
+  );
+}
+
+function Section({ title, desc, children, action }: { title: string; desc?: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <Card className="rounded-2xl p-5">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="font-semibold">{title}</h2>
+          {desc && <p className="text-sm text-muted-foreground">{desc}</p>}
+        </div>
+        {action}
+      </div>
+      {children}
+    </Card>
+  );
+}
+
+function useRefresh(orgId: string) {
+  const qc = useQueryClient();
+  return () => {
+    qc.invalidateQueries({ queryKey: ["subscriber-detail", orgId] });
+    qc.invalidateQueries({ queryKey: ["subscriber-hub"] });
+  };
+}
+
+// ---------------------------------------------------------------- empresa e status
+
+function CompanyTab({ d }: { d: SubscriberDetail }) {
+  const save = useServerFn(saveOrganization);
+  const refresh = useRefresh(d.org.id);
+  const [f, setF] = useState({
+    name: d.org.name,
+    document: d.org.document ?? "",
+    responsible_name: d.org.responsible_name ?? "",
+    email: d.org.email ?? "",
+    phone: d.org.phone ?? "",
+    status: d.org.status as "active" | "suspended" | "cancelled" | "trial",
+    contracted_users: d.org.contracted_users || 3,
+  });
+  const m = useMutation({
+    mutationFn: () => save({ data: { id: d.org.id, slug: d.org.slug, ...f } }),
+    onSuccess: () => { refresh(); toast.success("Dados da empresa salvos"); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-3">
+      <div className="lg:col-span-2">
+        <Section title="Dados da empresa" desc="Cadastro usado na Central, nas cobranças e no contato.">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Razão social / nome"><Input value={f.name} onChange={set("name")} /></Field>
+            <Field label="CNPJ / CPF"><Input value={f.document} onChange={set("document")} /></Field>
+            <Field label="Responsável"><Input value={f.responsible_name} onChange={set("responsible_name")} /></Field>
+            <Field label="E-mail"><Input type="email" value={f.email} onChange={set("email")} /></Field>
+            <Field label="Telefone / WhatsApp"><Input value={f.phone} onChange={set("phone")} /></Field>
+            <Field label="Usuários contratados">
+              <Input type="number" min={1} value={f.contracted_users} onChange={(e) => setF({ ...f, contracted_users: Math.max(1, Number(e.target.value) || 1) })} />
+            </Field>
+          </div>
+          <div className="mt-4 flex justify-end">
+            <Button disabled={m.isPending || !f.name.trim()} onClick={() => m.mutate()}>Salvar dados</Button>
+          </div>
+        </Section>
+      </div>
+      <Section title="Status do acesso" desc="Suspenso ou cancelado: ninguém da empresa entra no Core (os dados ficam guardados).">
+        <Select value={f.status} onValueChange={(v) => setF({ ...f, status: v as typeof f.status })}>
+          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="active">Ativo</SelectItem>
+            <SelectItem value="trial">Em teste</SelectItem>
+            <SelectItem value="suspended">Suspenso</SelectItem>
+            <SelectItem value="cancelled">Cancelado</SelectItem>
+          </SelectContent>
+        </Select>
+        <dl className="mt-4 space-y-2 text-sm">
+          <Row k="Situação comercial" v={<StateBadge state={d.state} />} />
+          {d.org.status === "trial" && <Row k="Teste termina" v={dateBR(d.org.trial_expires_at)} />}
+          <Row k="Criada em" v={dateBR(d.org.created_at)} />
+        </dl>
+        <Button className="mt-4 w-full" variant="secondary" disabled={m.isPending} onClick={() => m.mutate()}>Aplicar status</Button>
+      </Section>
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <Label className="text-xs">{label}</Label>
+      {children}
+    </div>
+  );
+}
+
+function Row({ k, v }: { k: string; v: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <dt className="text-muted-foreground">{k}</dt>
+      <dd className="text-right font-medium">{v}</dd>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- usuários
+
+function UsersTab({ d }: { d: SubscriberDetail }) {
+  const refresh = useRefresh(d.org.id);
+  const add = useServerFn(addOrgMemberByEmail);
+  const setMember = useServerFn(setOrgMembership);
+  const setPerm = useServerFn(setUserModulePermission);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<"user" | "org_admin">("user");
+  const enabled = d.modules.filter((m) => m.enabled);
+  const run = (p: Promise<unknown>, ok: string) =>
+    p.then(() => { refresh(); toast.success(ok); }).catch((e: Error) => toast.error(e.message));
+  const active = d.members.filter((m) => m.status === "active" && m.role !== "guest").length;
+
+  return (
+    <div className="space-y-4">
+      <Section
+        title="Usuários da empresa"
+        desc={`${active} ativo(s)${d.org.contracted_users ? ` de ${d.org.contracted_users} contratados` : ""}. Administrador vê todos os módulos da empresa; usuário vê só os marcados.`}
+      >
+        {d.members.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nenhum usuário ainda.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted-foreground">
+                <tr>
+                  <th className="py-2 pr-3 font-medium">Pessoa</th>
+                  <th className="px-3 py-2 font-medium">Papel</th>
+                  <th className="px-3 py-2 font-medium">Último acesso</th>
+                  <th className="px-3 py-2 font-medium">Módulos</th>
+                  <th className="py-2 pl-3 text-right font-medium">Acesso</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.members.map((m) => (
+                  <tr key={m.user_id} className="border-t align-top">
+                    <td className="py-3 pr-3">
+                      <p className="font-medium">{m.name}</p>
+                      <p className="text-xs text-muted-foreground">{m.email}</p>
+                      {m.banned && <p className="text-xs text-rose-600">Login bloqueado</p>}
+                    </td>
+                    <td className="px-3 py-3">
+                      <Select
+                        value={m.role}
+                        onValueChange={(v) =>
+                          run(setMember({ data: { organization_id: d.org.id, user_id: m.user_id, role: v as "user", status: m.status as "active" } }), "Papel atualizado")
+                        }
+                      >
+                        <SelectTrigger className="h-8 w-[150px]"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {Object.entries(ROLE_LABEL).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </td>
+                    <td className="px-3 py-3 text-xs text-muted-foreground">{dateTimeBR(m.last_sign_in_at)}</td>
+                    <td className="px-3 py-3">
+                      {m.role === "org_admin" ? (
+                        <span className="text-xs text-muted-foreground">Todos os contratados</span>
+                      ) : m.role === "guest" ? (
+                        <span className="text-xs text-muted-foreground">Só o portal</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {enabled.map((mod) => {
+                            const on = m.modules.includes(mod.code);
+                            return (
+                              <button
+                                key={mod.code}
+                                type="button"
+                                aria-pressed={on}
+                                onClick={() =>
+                                  run(setPerm({ data: { organization_id: d.org.id, user_id: m.user_id, module_id: mod.id, can_access: !on } }), "Permissão atualizada")
+                                }
+                                className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${on ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+                              >
+                                {ORG_MODULE_LABELS[mod.code as CoreModuleCode] ?? mod.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3 pl-3 text-right">
+                      <Switch
+                        checked={m.status === "active"}
+                        aria-label={`Acesso de ${m.name}`}
+                        onCheckedChange={(v) =>
+                          run(setMember({ data: { organization_id: d.org.id, user_id: m.user_id, role: m.role as "user", status: v ? "active" : "inactive" } }), v ? "Acesso liberado" : "Acesso pausado")
+                        }
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Section>
+      <Section title="Adicionar usuário existente" desc="A pessoa precisa já ter conta no Core. Para criar a conta, use “Novo assinante” na lista.">
+        <div className="flex flex-wrap gap-2">
+          <Input type="email" placeholder="email@empresa.com.br" value={email} onChange={(e) => setEmail(e.target.value)} className="min-w-[220px] flex-1" />
+          <Select value={role} onValueChange={(v) => setRole(v as "user" | "org_admin")}>
+            <SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="user">Usuário</SelectItem>
+              <SelectItem value="org_admin">Administrador</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button
+            disabled={!email.includes("@")}
+            onClick={() => run(add({ data: { organization_id: d.org.id, email, role } }).then(() => setEmail("")), "Usuário adicionado")}
+          >
+            <UserPlus className="mr-2 h-4 w-4" /> Adicionar
+          </Button>
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- cobrança
+
+function BillingTab({ d }: { d: SubscriberDetail }) {
+  const save = useServerFn(saveSubscriberPlan);
+  const refresh = useRefresh(d.org.id);
+  const s = d.subscription;
+  const [plan, setPlan] = useState(s?.plan ?? "Plano Core");
+  const [price, setPrice] = useState(String(s?.price_monthly ?? 169.9));
+  const [status, setStatus] = useState<"ativo" | "trial" | "suspenso" | "cancelado">(
+    (["ativo", "trial", "suspenso", "cancelado"].includes(s?.status ?? "") ? s?.status : "ativo") as "ativo",
+  );
+  const m = useMutation({
+    mutationFn: () => save({ data: { orgId: d.org.id, plan, price_monthly: Number(price.replace(",", ".")) || 0, status } }),
+    onSuccess: () => { refresh(); toast.success("Assinatura atualizada"); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-3">
+      <div className="space-y-4 lg:col-span-2">
+        <Section title="Assinatura" desc={s?.via_asaas ? "Cobrada pelo Asaas: plano e valor vêm do pagamento." : "Contrato direto (fora do Asaas)."}>
+          <dl className="grid gap-2 text-sm sm:grid-cols-2">
+            <Row k="Plano" v={planLabel(s?.plan) ?? "—"} />
+            <Row k="Mensalidade" v={s?.price_monthly ? brl(s.price_monthly) : "—"} />
+            <Row k="Ciclo" v={s?.billing_cycle === "YEARLY" ? "Anual" : s?.billing_cycle === "MONTHLY" ? "Mensal" : "—"} />
+            <Row k="Cobrança" v={s?.billing_status ?? (s?.via_asaas ? "—" : "manual")} />
+            <Row k="Pago até" v={dateBR(s?.current_period_end)} />
+            <Row k="Último pagamento" v={dateBR(s?.last_payment_at)} />
+            <Row k="E-mail de cobrança" v={s?.billing_email ?? "—"} />
+            <Row
+              k="Fatura"
+              v={
+                s?.last_invoice_url ? (
+                  <a href={s.last_invoice_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">
+                    Abrir <ExternalLink className="h-3 w-3" />
+                  </a>
+                ) : "—"
+              }
+            />
+          </dl>
+          {d.ai.configured && d.ai.price > 0 && (
+            <p className="mt-3 rounded-lg bg-muted/50 p-3 text-sm">
+              + Plano Core AI: <strong>{brl(d.ai.price)}/mês</strong> ({d.ai.quota} análises/mês)
+            </p>
+          )}
+        </Section>
+        <Section title="Histórico de cobrança" desc="Eventos recebidos do Asaas (últimos 12).">
+          {d.billingEvents.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Nenhum evento de cobrança.</p>
+          ) : (
+            <ul className="divide-y text-sm">
+              {d.billingEvents.map((e, i) => (
+                <li key={i} className="flex justify-between gap-3 py-2">
+                  <span>{EVENT_LABEL[e.event] ?? e.event}{e.due_date ? ` · venc. ${dateBR(e.due_date)}` : ""}</span>
+                  <span className="text-muted-foreground">{dateTimeBR(e.processed_at)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      </div>
+      <Section title="Contrato direto" desc="Para quem não paga pelo Asaas: plano, valor e situação. A empresa acompanha a situação.">
+        <div className="space-y-3">
+          <Field label="Plano"><Input value={plan} onChange={(e) => setPlan(e.target.value)} /></Field>
+          <Field label="Mensalidade (R$)"><Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+          <Field label="Situação">
+            <Select value={status} onValueChange={(v) => setStatus(v as typeof status)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ativo">Ativa</SelectItem>
+                <SelectItem value="trial">Em teste</SelectItem>
+                <SelectItem value="suspenso">Suspensa</SelectItem>
+                <SelectItem value="cancelado">Cancelada</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+          <Button className="w-full" disabled={m.isPending || !plan.trim()} onClick={() => m.mutate()}>Salvar assinatura</Button>
+          <Link to="/admin/cobrancas" className="block text-center text-xs text-muted-foreground underline">Ver todas as cobranças</Link>
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- consumo
+
+function UsageTab({ d }: { d: SubscriberDetail }) {
+  const measure = useServerFn(measureSubscriberUsage);
+  const setPkg = useServerFn(setOrgStoragePackage);
+  const refresh = useRefresh(d.org.id);
+  const run = (p: Promise<unknown>, ok: string) => p.then(() => { refresh(); toast.success(ok); }).catch((e: Error) => toast.error(e.message));
+  const [busy, setBusy] = useState(false);
+  const coreAi = d.modules.some((m) => m.code === "core_ai" && m.enabled);
+  const st = { quota: d.ai.quota, used: d.ai.used, active: d.ai.active };
+  const maxHist = Math.max(1, ...d.ai.history.map((h) => h.units));
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Section
+        title="Consumo de banco e arquivos"
+        desc={`Medido em ${dateTimeBR(d.usage.measured_at)}.`}
+        action={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => { setBusy(true); void run(measure({ data: { orgId: d.org.id } }), "Consumo medido").finally(() => setBusy(false)); }}
+          >
+            <RefreshCw className={`mr-2 h-4 w-4 ${busy ? "animate-spin" : ""}`} /> Medir agora
+          </Button>
+        }
+      >
+        <div className="space-y-4">
+          <Meter icon={Database} label="Banco de dados" used={d.usage.database_mb} limit={d.usage.database_limit_mb} />
+          <Meter icon={HardDrive} label="Arquivos" used={d.usage.storage_mb} limit={d.usage.storage_limit_mb} />
+          <Field label="Pacote extra">
+            <Select
+              value={d.org.storage_package ?? "none"}
+              onValueChange={(v) => run(setPkg({ data: { organizationId: d.org.id, code: v === "none" ? null : v } }), "Pacote atualizado")}
+            >
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Só o Plano Core</SelectItem>
+                {d.usage.packages.map((p) => <SelectItem key={p.code} value={p.code}>{p.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </Field>
+        </div>
+      </Section>
+
+      <Section title="Consumo de IA" desc={coreAi ? `Análises do Core AI em ${monthLabelBR()}.` : "O Core AI não está contratado (liberar em Módulos e Core AI)."}>
+        {!d.ai.ready ? (
+          <p className="text-sm text-muted-foreground">Rode a migração 42 para começar a medir o consumo de IA.</p>
+        ) : (
+          <div className="space-y-4">
+            <div>
+              <div className="flex items-baseline justify-between">
+                <p className="text-2xl font-semibold tabular-nums">{d.ai.used}<span className="text-base font-normal text-muted-foreground"> / {d.ai.quota}</span></p>
+                <span className="text-xs text-muted-foreground">{aiPercent(st)}% · {aiLevel(st) === "esgotado" ? "franquia esgotada" : aiLevel(st) === "alerta" ? "perto do limite" : aiLevel(st) === "inativo" ? "pausado" : "dentro da franquia"}</span>
+              </div>
+              <UsageBar used={d.ai.used} limit={d.ai.quota} className="mt-2 h-2" />
+            </div>
+            {d.ai.byUser.length > 0 && (
+              <div>
+                <p className="mb-1 text-xs font-medium text-muted-foreground">Por pessoa no mês</p>
+                <ul className="space-y-1 text-sm">
+                  {d.ai.byUser.slice(0, 8).map((u) => (
+                    <li key={u.name} className="flex justify-between"><span className="truncate">{u.name}</span><span className="tabular-nums">{u.units}</span></li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {d.ai.history.length > 0 && (
+              <div>
+                <p className="mb-2 text-xs font-medium text-muted-foreground">Últimos meses</p>
+                <div className="flex h-20 items-end gap-2">
+                  {d.ai.history.map((h) => (
+                    <div key={h.month} className="flex flex-1 flex-col items-center gap-1">
+                      <div className="w-full rounded-t bg-primary/70" style={{ height: `${(h.units / maxHist) * 56 + 4}px` }} title={`${h.units} análises`} />
+                      <span className="text-[10px] text-muted-foreground">{h.month}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </Section>
+    </div>
+  );
+}
+
+function Meter({ icon: Icon, label, used, limit }: { icon: typeof Database; label: string; used: number; limit: number }) {
+  return (
+    <div>
+      <div className="flex items-center justify-between text-sm">
+        <span className="inline-flex items-center gap-2"><Icon className="h-4 w-4 text-muted-foreground" /> {label}</span>
+        <span className="tabular-nums">{mb(used)} <span className="text-muted-foreground">de {mb(limit)}</span></span>
+      </div>
+      <UsageBar used={used} limit={limit} className="mt-1.5 h-2" />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- módulos e Core AI
+
+function ModulesTab({ d }: { d: SubscriberDetail }) {
+  const toggle = useServerFn(setOrganizationModule);
+  const saveAi = useServerFn(saveAiPlan);
+  const refresh = useRefresh(d.org.id);
+  const run = (p: Promise<unknown>, ok: string) => p.then(() => { refresh(); toast.success(ok); }).catch((e: Error) => toast.error(e.message));
+  const coreAi = d.modules.find((m) => m.code === "core_ai");
+  const [quota, setQuota] = useState(String(d.ai.quota));
+  const [price, setPrice] = useState(String(d.ai.price));
+  const [aiActive, setAiActive] = useState(d.ai.active);
+  useEffect(() => { setQuota(String(d.ai.quota)); setPrice(String(d.ai.price)); setAiActive(d.ai.active); }, [d.ai.quota, d.ai.price, d.ai.active]);
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-3">
+      <div className="lg:col-span-2">
+        <Section title="Liberação de módulos" desc="Agenda e tarefas faz parte da base e fica sempre liberada.">
+          {d.catalogMissing.length > 0 && (
+            <p className="mb-3 rounded-lg bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+              Faltam no banco: {d.catalogMissing.map((c) => ORG_MODULE_LABELS[c]).join(", ")}. Rode a migração 42 — até lá eles seguem junto com o CRM.
+            </p>
+          )}
+          <ul className="divide-y">
+            {d.modules.map((m) => (
+              <li key={m.code} className="flex items-center justify-between gap-3 py-3">
+                <div>
+                  <p className="font-medium">{ORG_MODULE_LABELS[m.code as CoreModuleCode] ?? m.name}</p>
+                  <p className="text-xs text-muted-foreground">{ORG_MODULE_HINTS[m.code as CoreModuleCode]}</p>
+                </div>
+                <Switch
+                  checked={m.enabled}
+                  aria-label={`Liberar ${m.name}`}
+                  onCheckedChange={(v) => run(toggle({ data: { organization_id: d.org.id, module_id: m.id, enabled: v } }), v ? "Módulo liberado" : "Módulo desligado")}
+                />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      </div>
+      <Section title="Plano Core AI" desc="Add-on com franquia mensal de análises. Acabou a franquia, a IA pausa até o mês seguinte.">
+        {!coreAi?.enabled && <p className="mb-3 text-sm text-muted-foreground">Ligue o módulo Core AI para a empresa usar a franquia.</p>}
+        <div className="space-y-3">
+          <Field label="Análises por mês"><Input type="number" min={0} value={quota} onChange={(e) => setQuota(e.target.value)} /></Field>
+          <Field label="Valor do add-on (R$/mês)"><Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+          <label className="flex items-center justify-between text-sm">
+            Plano ativo
+            <Switch checked={aiActive} onCheckedChange={setAiActive} />
+          </label>
+          <Button
+            className="w-full"
+            disabled={!d.ai.ready}
+            onClick={() =>
+              run(
+                saveAi({ data: { orgId: d.org.id, monthly_quota: Math.max(0, Math.round(Number(quota) || 0)), price_monthly: Number(price.replace(",", ".")) || 0, active: aiActive } }),
+                "Plano Core AI salvo",
+              )
+            }
+          >
+            <Sparkles className="mr-2 h-4 w-4" /> Salvar plano Core AI
+          </Button>
+          {!d.ai.ready && <p className="text-xs text-muted-foreground">Disponível depois da migração 42.</p>}
+        </div>
+      </Section>
+    </div>
+  );
+}

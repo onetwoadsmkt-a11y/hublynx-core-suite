@@ -67,6 +67,8 @@ import { Route as AuthenticatedProjetosIndexRouteImport } from './routes/_authen
 import { Route as AuthenticatedProjetosIdRouteImport } from './routes/_authenticated/projetos.$id'
 import { Route as ApiPublicFormsHostRouteImport } from './routes/api/public/forms-host'
 import { Route as ApiPublicSignupRouteImport } from './routes/api/public/signup'
+import { Route as AuthenticatedAdminAssinantesIndexRouteImport } from './routes/_authenticated/admin.assinantes.index'
+import { Route as AuthenticatedAdminAssinantesOrgIdRouteImport } from './routes/_authenticated/admin.assinantes.$orgId'
 import { Route as AuthenticatedAppTarefasIdRouteImport } from './routes/_authenticated/app.tarefas.$id'
 import { Route as AuthenticatedConfiguracoesIntegracoesIndexRouteImport } from './routes/_authenticated/configuracoes.integracoes.index'
 import { Route as AuthenticatedConfiguracoesIntegracoesLogsRouteImport } from './routes/_authenticated/configuracoes.integracoes.logs'
@@ -393,6 +395,18 @@ const ApiPublicSignupRoute = ApiPublicSignupRouteImport.update({
   path: '/api/public/signup',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAdminAssinantesIndexRoute =
+  AuthenticatedAdminAssinantesIndexRouteImport.update({
+    id: '/assinantes/',
+    path: '/assinantes/',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminAssinantesOrgIdRoute =
+  AuthenticatedAdminAssinantesOrgIdRouteImport.update({
+    id: '/assinantes/$orgId',
+    path: '/assinantes/$orgId',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAppTarefasIdRoute =
   AuthenticatedAppTarefasIdRouteImport.update({
     id: '/$id',
@@ -515,6 +529,7 @@ export interface FileRoutesByFullPath {
   '/configuracoes/': typeof AuthenticatedConfiguracoesIndexRoute
   '/formularios/': typeof AuthenticatedFormulariosIndexRoute
   '/projetos/': typeof AuthenticatedProjetosIndexRoute
+  '/admin/assinantes/$orgId': typeof AuthenticatedAdminAssinantesOrgIdRoute
   '/app/tarefas/$id': typeof AuthenticatedAppTarefasIdRoute
   '/configuracoes/integracoes/logs': typeof AuthenticatedConfiguracoesIntegracoesLogsRoute
   '/api/public/billing/asaas': typeof ApiPublicBillingAsaasRoute
@@ -522,6 +537,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/run-automations': typeof ApiPublicHooksRunAutomationsRoute
   '/api/public/hooks/run-reminders': typeof ApiPublicHooksRunRemindersRoute
   '/api/public/leads/$token': typeof ApiPublicLeadsTokenRoute
+  '/admin/assinantes/': typeof AuthenticatedAdminAssinantesIndexRoute
   '/configuracoes/integracoes/': typeof AuthenticatedConfiguracoesIntegracoesIndexRoute
   '/api/public/google/oauth/callback': typeof ApiPublicGoogleOauthCallbackRoute
   '/api/public/portal/icon/$ref': typeof ApiPublicPortalIconRefRoute
@@ -582,6 +598,7 @@ export interface FileRoutesByTo {
   '/configuracoes': typeof AuthenticatedConfiguracoesIndexRoute
   '/formularios': typeof AuthenticatedFormulariosIndexRoute
   '/projetos': typeof AuthenticatedProjetosIndexRoute
+  '/admin/assinantes/$orgId': typeof AuthenticatedAdminAssinantesOrgIdRoute
   '/app/tarefas/$id': typeof AuthenticatedAppTarefasIdRoute
   '/configuracoes/integracoes/logs': typeof AuthenticatedConfiguracoesIntegracoesLogsRoute
   '/api/public/billing/asaas': typeof ApiPublicBillingAsaasRoute
@@ -589,6 +606,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/run-automations': typeof ApiPublicHooksRunAutomationsRoute
   '/api/public/hooks/run-reminders': typeof ApiPublicHooksRunRemindersRoute
   '/api/public/leads/$token': typeof ApiPublicLeadsTokenRoute
+  '/admin/assinantes': typeof AuthenticatedAdminAssinantesIndexRoute
   '/configuracoes/integracoes': typeof AuthenticatedConfiguracoesIntegracoesIndexRoute
   '/api/public/google/oauth/callback': typeof ApiPublicGoogleOauthCallbackRoute
   '/api/public/portal/icon/$ref': typeof ApiPublicPortalIconRefRoute
@@ -654,6 +672,7 @@ export interface FileRoutesById {
   '/_authenticated/configuracoes/': typeof AuthenticatedConfiguracoesIndexRoute
   '/_authenticated/formularios/': typeof AuthenticatedFormulariosIndexRoute
   '/_authenticated/projetos/': typeof AuthenticatedProjetosIndexRoute
+  '/_authenticated/admin/assinantes/$orgId': typeof AuthenticatedAdminAssinantesOrgIdRoute
   '/_authenticated/app/tarefas/$id': typeof AuthenticatedAppTarefasIdRoute
   '/_authenticated/configuracoes/integracoes/logs': typeof AuthenticatedConfiguracoesIntegracoesLogsRoute
   '/api/public/billing/asaas': typeof ApiPublicBillingAsaasRoute
@@ -661,6 +680,7 @@ export interface FileRoutesById {
   '/api/public/hooks/run-automations': typeof ApiPublicHooksRunAutomationsRoute
   '/api/public/hooks/run-reminders': typeof ApiPublicHooksRunRemindersRoute
   '/api/public/leads/$token': typeof ApiPublicLeadsTokenRoute
+  '/_authenticated/admin/assinantes/': typeof AuthenticatedAdminAssinantesIndexRoute
   '/_authenticated/configuracoes/integracoes/': typeof AuthenticatedConfiguracoesIntegracoesIndexRoute
   '/api/public/google/oauth/callback': typeof ApiPublicGoogleOauthCallbackRoute
   '/api/public/portal/icon/$ref': typeof ApiPublicPortalIconRefRoute
@@ -726,6 +746,7 @@ export interface FileRouteTypes {
     | '/configuracoes/'
     | '/formularios/'
     | '/projetos/'
+    | '/admin/assinantes/$orgId'
     | '/app/tarefas/$id'
     | '/configuracoes/integracoes/logs'
     | '/api/public/billing/asaas'
@@ -733,6 +754,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/run-automations'
     | '/api/public/hooks/run-reminders'
     | '/api/public/leads/$token'
+    | '/admin/assinantes/'
     | '/configuracoes/integracoes/'
     | '/api/public/google/oauth/callback'
     | '/api/public/portal/icon/$ref'
@@ -793,6 +815,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/formularios'
     | '/projetos'
+    | '/admin/assinantes/$orgId'
     | '/app/tarefas/$id'
     | '/configuracoes/integracoes/logs'
     | '/api/public/billing/asaas'
@@ -800,6 +823,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/run-automations'
     | '/api/public/hooks/run-reminders'
     | '/api/public/leads/$token'
+    | '/admin/assinantes'
     | '/configuracoes/integracoes'
     | '/api/public/google/oauth/callback'
     | '/api/public/portal/icon/$ref'
@@ -864,6 +888,7 @@ export interface FileRouteTypes {
     | '/_authenticated/configuracoes/'
     | '/_authenticated/formularios/'
     | '/_authenticated/projetos/'
+    | '/_authenticated/admin/assinantes/$orgId'
     | '/_authenticated/app/tarefas/$id'
     | '/_authenticated/configuracoes/integracoes/logs'
     | '/api/public/billing/asaas'
@@ -871,6 +896,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/run-automations'
     | '/api/public/hooks/run-reminders'
     | '/api/public/leads/$token'
+    | '/_authenticated/admin/assinantes/'
     | '/_authenticated/configuracoes/integracoes/'
     | '/api/public/google/oauth/callback'
     | '/api/public/portal/icon/$ref'
@@ -1308,6 +1334,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicSignupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/admin/assinantes/': {
+      id: '/_authenticated/admin/assinantes/'
+      path: '/assinantes'
+      fullPath: '/admin/assinantes/'
+      preLoaderRoute: typeof AuthenticatedAdminAssinantesIndexRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/assinantes/$orgId': {
+      id: '/_authenticated/admin/assinantes/$orgId'
+      path: '/assinantes/$orgId'
+      fullPath: '/admin/assinantes/$orgId'
+      preLoaderRoute: typeof AuthenticatedAdminAssinantesOrgIdRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/app/tarefas/$id': {
       id: '/_authenticated/app/tarefas/$id'
       path: '/$id'
@@ -1397,6 +1437,8 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminSimuladorRoute: typeof AuthenticatedAdminSimuladorRoute
   AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
   AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
+  AuthenticatedAdminAssinantesOrgIdRoute: typeof AuthenticatedAdminAssinantesOrgIdRoute
+  AuthenticatedAdminAssinantesIndexRoute: typeof AuthenticatedAdminAssinantesIndexRoute
 }
 
 const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
@@ -1408,6 +1450,10 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminSimuladorRoute: AuthenticatedAdminSimuladorRoute,
   AuthenticatedAdminUsuariosRoute: AuthenticatedAdminUsuariosRoute,
   AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
+  AuthenticatedAdminAssinantesOrgIdRoute:
+    AuthenticatedAdminAssinantesOrgIdRoute,
+  AuthenticatedAdminAssinantesIndexRoute:
+    AuthenticatedAdminAssinantesIndexRoute,
 }
 
 const AuthenticatedAdminRouteWithChildren =

@@ -78,7 +78,7 @@ export const HELP_CATEGORIES: HelpCategory[] = [
         summary: "Escolher o plano mensal ou anual e pagar por Pix, boleto ou cartão.",
         path: "/assinatura",
         steps: [
-          { title: "Abra a assinatura", text: "No menu, Administração › Assinatura (só o administrador da empresa vê). Durante o teste grátis, a faixa no topo mostra quantos dias faltam e tem o botão “Assinar o Core”." },
+          { title: "Abra a assinatura", text: "No menu, Administração › Assinatura (só o administrador da empresa vê). No topo ficam dois quadros: “Plano assinado” (plano, situação, valor, pago até e usuários) e “Plano Core AI” (franquia de análises do mês, quantas já foram usadas e quantas faltam — renova todo dia 1º). Durante o teste grátis, a faixa no topo mostra quantos dias faltam e tem o botão “Assinar o Core”." },
           { title: "Escolha o plano", text: "Mensal (R$ 169,90 por mês) ou Anual (R$ 1.699,00 por ano, equivalente a 2 meses grátis)." },
           { title: "Preencha os dados da cobrança", text: "Nome ou razão social, CPF ou CNPJ, e-mail para a fatura e, se quiser, o WhatsApp. Clique em “Assinar”." },
           { title: "Pague a fatura", text: "Clique em “Abrir a fatura” e pague por Pix, boleto ou cartão. Pago no cartão, as próximas cobranças ficam automáticas no mesmo cartão; no Pix ou boleto, a fatura chega por e-mail a cada vencimento." },

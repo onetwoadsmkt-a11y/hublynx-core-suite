@@ -4,11 +4,14 @@ import { useRouterState } from "@tanstack/react-router";
 import { Sparkles, X, Send } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkspace } from "@/hooks/useWorkspace";
+import { useCoreAI } from "@/hooks/useCoreAI";
+import { useServerFn } from "@tanstack/react-start";
+import { reserveCoreAi, refundCoreAi } from "@/lib/ai/core-ai.functions";
 export function CoreAIChat() {
   const { activeOrganizationId } = useWorkspace();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  if (activeOrganizationId !== "bb176c8f-59db-4d67-89ba-9ef29767ae29")
-    return null;
+  const enabled = useCoreAI();
+  if (!enabled || !activeOrganizationId) return null;
   return <Chat key={activeOrganizationId + path} org={activeOrganizationId} />;
 }
 type Lead = {
@@ -28,6 +31,8 @@ const detail = (lead: Lead) =>
     .join(" · ");
 
 function Chat({ org }: { org: string }) {
+  const reserveFn = useServerFn(reserveCoreAi);
+  const refundFn = useServerFn(refundCoreAi);
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [name, setName] = useState("");
@@ -103,7 +108,14 @@ function Chat({ org }: { org: string }) {
     setBusy(true);
     setAnswer("");
     setError("");
+    let ticket: string | null = null;
     try {
+      try {
+        ticket = (await reserveFn({ data: { organizationId: org, feature: "pergunta_lead" } })).id;
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Core AI indisponível.");
+        return;
+      }
       const { data, error } = await supabase.functions.invoke("analyze-lead", {
         body: {
           lead_id: selected.id,
@@ -113,6 +125,7 @@ function Chat({ org }: { org: string }) {
       if (error || !data?.analysis) throw new Error();
       setAnswer(data.analysis);
     } catch {
+      if (ticket) await refundFn({ data: { id: ticket } }).catch(() => {});
       setError("Não foi possível analisar este lead. Tente novamente.");
     } finally {
       setBusy(false);

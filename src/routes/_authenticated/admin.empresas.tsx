@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { redirect } from "@tanstack/react-router";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -29,6 +30,10 @@ import {
 } from "@/lib/platform/platform.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/empresas")({
+  // organizado por assinante: empresa, usuários e módulos ficam na ficha do assinante
+  beforeLoad: () => {
+    throw redirect({ to: "/admin/assinantes" });
+  },
   head: () => ({
     meta: [
       { title: "Empresas — Central Administrativa Hublynx" },

@@ -12,7 +12,11 @@ export function AccessGate({ children }: { children: ReactNode }) {
   const org = useOrgAccess();
   if (org.isLoading) return <div className="p-8 text-muted-foreground" role="status">Carregando acesso…</div>;
   if (org.isError) return <div className="p-8 space-y-3"><p>Não foi possível carregar seu acesso.</p><Button onClick={org.retryAccess}>Tentar novamente</Button></div>;
-  if (org.isSuperAdmin) return <>{children}</>;
+  // Conta da plataforma: fora do modo suporte só existe a Central Administrativa.
+  if (org.isSuperAdmin) {
+    if (!org.activeOrg && !/^\/(admin|ajuda)(\/|$)/.test(pathname)) return <Navigate to="/admin" replace />;
+    return <>{children}</>;
+  }
   // Cliente (franqueado) convidado para o portal: só enxerga o portal do cliente.
   if (org.organizations.length > 0 && org.organizations.every((o) => o.role === "guest")) {
     return <Navigate to="/portal" replace />;

@@ -22,6 +22,7 @@ export function useOrgAccess() {
     role: activeOrganization?.role ?? null,
     isOrgAdmin: isSuperAdmin || activeOrganization?.role === "org_admin",
     modules,
-    hasModule: (code: OrgModuleCode) => isSuperAdmin || modules.includes(code),
+    // em modo suporte a plataforma vê os módulos do assinante (o que ele vê)
+    hasModule: (code: OrgModuleCode) => (isSuperAdmin && !activeOrganization) || modules.includes(code),
   };
 }

@@ -13,8 +13,9 @@ describe("permissões de novas contas", () => {
   test("conta sem permissões individuais não recebe módulos automaticamente", () => {
     expect(effectiveModules("active", ["crm"], "user", [])).toEqual([]);
   });
-  test("projetos inclui tarefas como dependência", () => {
-    expect(withModuleDependencies(["projects"])).toEqual(["projects", "tasks"]);
+  test("agenda é base: projetos não puxa tarefas; Core AI precisa do CRM", () => {
+    expect(withModuleDependencies(["projects"])).toEqual(["projects"]);
+    expect(withModuleDependencies(["core_ai"])).toEqual(["core_ai", "crm"]);
   });
   test("cadastro requer exatamente uma empresa de destino e não aceita papel global", () => {
     const input = { email: "new@example.com", password: "abcdef", accountName: "Nova conta", plan: "comercial", priceMonthly: 0, capabilities: [], role: "user", moduleCodes: ["crm"] };

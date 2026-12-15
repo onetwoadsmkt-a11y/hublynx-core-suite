@@ -16,7 +16,7 @@ type Item = Model["groups"][number]["items"][number];
 const MAIN_PATHS = ["/dashboard", "/pipeline", "/tarefas", "/projetos"];
 
 function isActive(pathname: string, to: string) {
-  if (pathname === to || pathname.startsWith(to + "/")) return true;
+  if (pathname === to || (to !== "/admin" && pathname.startsWith(to + "/"))) return true;
   // Agenda: Lista/Kanban (/tarefas) e calendário (/agenda) acendem o mesmo item.
   return to === "/tarefas" && (pathname === "/agenda" || pathname.startsWith("/agenda/"));
 }

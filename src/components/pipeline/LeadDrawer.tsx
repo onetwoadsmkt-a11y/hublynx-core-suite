@@ -39,6 +39,8 @@ import { buildLeadAnswers, leadOrigins, useLeadAnswerLabels } from "./lead-answe
 import { SendLeadEmailDialog } from "./SendLeadEmailDialog";
 import type { Lead, LeadEvent, LeadNote, PipelineStage } from "./types";
 import { useWorkspace } from "@/hooks/useWorkspace";
+import { useCoreAI } from "@/hooks/useCoreAI";
+import { reserveCoreAi, refundCoreAi } from "@/lib/ai/core-ai.functions";
 import { invalidatePendingQueries } from "@/hooks/usePendingItems";
 import { LeadTaskActions, LeadTaskNotes } from "./LeadTaskActions";
 import { RescheduleInput } from "@/components/tasks/RescheduleInput";
@@ -126,6 +128,9 @@ export function LeadDrawer({
   const moveFn = useServerFn(moveLead);
   const allStagesFn = useServerFn(listAllStages);
   const { activeOrganizationId } = useWorkspace();
+  const coreAI = useCoreAI();
+  const reserveAiFn = useServerFn(reserveCoreAi);
+  const refundAiFn = useServerFn(refundCoreAi);
   const taskFn = useServerFn(upsertLeadTask);
   const toggleFn = useServerFn(toggleLeadTask);
   const delTaskFn = useServerFn(deleteLeadTask);
@@ -136,9 +141,15 @@ export function LeadDrawer({
   const [aiLeadId, setAiLeadId] = useState<string | null>(null);
   const aiAnalysis = useMutation({
     mutationFn: async (id: string) => {
+      // franquia do Core AI: reserva 1 análise antes e devolve se a IA falhar
+      const ticket = activeOrganizationId
+        ? await reserveAiFn({ data: { organizationId: activeOrganizationId, feature: "analise_lead" } })
+        : { id: null };
       const { data, error } = await supabase.functions.invoke("analyze-lead", { body: { lead_id: id } });
-      if (error) throw new Error("Não foi possível gerar a análise. Verifique a sessão e a configuração do Gemini.");
-      if (typeof data?.analysis !== "string") throw new Error("Resposta inválida do Gemini.");
+      if (error || typeof data?.analysis !== "string") {
+        if (ticket.id) await refundAiFn({ data: { id: ticket.id } }).catch(() => {});
+        throw new Error(error ? "Não foi possível gerar a análise. Verifique a sessão e a configuração do Gemini." : "Resposta inválida do Gemini.");
+      }
       return { id, analysis: data.analysis };
     },
   });
@@ -501,7 +512,7 @@ export function LeadDrawer({
                     className="h-6 rounded-full bg-white px-2.5 text-[11px] shadow-sm"
                   />
                   <DuplicateBadge lead={lead as never} /><LeadJourneyButton key={lead.id} leadId={lead.id}/>
-                  {activeOrganizationId === "bb176c8f-59db-4d67-89ba-9ef29767ae29" && (
+                  {coreAI && (
                     <Button size="sm" variant="secondary" className="core-ai-wave rounded-xl pr-8 font-semibold text-white hover:text-white" onClick={() => { aiAnalysis.reset(); setAiLeadId(lead.id); }}>
                       <Sparkles className="h-4 w-4 text-[#35F5B0]" /> Analisar com Core AI
                     </Button>

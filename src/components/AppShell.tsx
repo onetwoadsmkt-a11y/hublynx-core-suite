@@ -87,6 +87,20 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+const ADMIN_GROUPS: NavGroup[] = [
+  {
+    section: "Central Administrativa",
+    items: [
+      { to: "/admin", label: "Visão geral", icon: LayoutDashboard },
+      { to: "/admin/assinantes", label: "Assinantes", icon: Building2 },
+      { to: "/admin/cobrancas", label: "Cobranças", icon: ReceiptText },
+      { to: "/admin/precos", label: "Planos e preços", icon: CreditCard },
+      { to: "/admin/simulador", label: "Simulador", icon: BarChart3 },
+    ],
+  },
+  { section: "Suporte", items: [{ to: "/ajuda", label: "Central de ajuda", icon: LifeBuoy }] },
+];
+
 /** Itens do menu que a pessoa pode ver (mesma regra no menu lateral e no rodapé do celular). */
 export function useNavModel() {
   const { isAdmin } = useIsAdmin();
@@ -100,15 +114,8 @@ export function useNavModel() {
           items: [
             ...g.items,
             ...(canPortal ? [{ to: "/portal-clientes", label: "Portal do cliente", icon: Globe }] : []),
-            ...(org.isOrgAdmin && !org.activeOrg?.support ? [{ to: "/assinatura", label: "Assinatura e cobranças", icon: CreditCard }] : []),
-            ...(isAdmin
-              ? [
-                  { to: "/admin", label: "Central Administrativa", icon: Shield },
-                  { to: "/admin/assinaturas", label: "Assinaturas (Admin)", icon: CreditCard },
-                  { to: "/admin/cobrancas", label: "Cobranças (Admin)", icon: ReceiptText },
-                  { to: "/admin/usuarios", label: "Usuários (Admin)", icon: Shield },
-                ]
-              : []),
+            ...(org.isOrgAdmin && !org.activeOrg?.support ? [{ to: "/assinatura", label: "Assinatura", icon: CreditCard }] : []),
+            ...(isAdmin ? [{ to: "/admin/assinantes", label: "Central Administrativa", icon: Shield }] : []),
           ],
         }
       : g,
@@ -128,7 +135,11 @@ export function useNavModel() {
       }),
     }))
     .filter((g) => g.items.length > 0);
-  const hasAgenda = org.hasModule("tasks") && !projectOnly;
+  // Conta da plataforma fora do modo suporte: o menu é só a Central Administrativa.
+  if (org.isSuperAdmin && !org.activeOrg && !org.isLoading) {
+    return { org, groups: ADMIN_GROUPS, projectOnly: false, hasAgenda: false, ready: true };
+  }
+  const hasAgenda = !projectOnly;
   const ready = !org.isLoading && !org.isError && (org.isSuperAdmin || !!org.activeOrg);
   return { org, groups, projectOnly, hasAgenda, ready };
 }
@@ -180,7 +191,7 @@ function SidebarNav({ onNavigate, collapsed = false }: { onNavigate?: () => void
                   {group.section}
                 </span>
               ))}
-            {group.section === "Administração" && !projectOnly && org.activeOrg?.id === "bb176c8f-59db-4d67-89ba-9ef29767ae29" && (
+            {group.section === "Administração" && !projectOnly && !!org.activeOrg && org.hasModule("core_ai") && (
               <a
                 href="/configuracoes?tab=core-ai"
                 onClick={onNavigate}
@@ -200,7 +211,7 @@ function SidebarNav({ onNavigate, collapsed = false }: { onNavigate?: () => void
             {group.items.map((item) => {
               // Agenda: Lista/Kanban (/tarefas) e calendário (/agenda) acendem o mesmo item.
               const active =
-                pathname === item.to || pathname.startsWith(item.to + "/") ||
+                pathname === item.to || (item.to !== "/admin" && pathname.startsWith(item.to + "/")) ||
                 (item.to === "/tarefas" && (pathname === "/agenda" || pathname.startsWith("/agenda/")));
               const Icon = item.icon;
               const slug = item.moduleSlug;
@@ -239,7 +250,7 @@ function SidebarNav({ onNavigate, collapsed = false }: { onNavigate?: () => void
               );
               // "Minhas tarefas" (designadas a mim): abaixo de Prioridade na Agenda;
               // em Projetos quando a pessoa não tem a Agenda.
-              const hasAgenda = org.hasModule("tasks") && !projectOnly;
+              const hasAgenda = !projectOnly && !!org.activeOrg;
               const showMine = !collapsed && ((isTasks && hasAgenda) || (item.to === "/projetos" && !hasAgenda));
               const mineLink = showMine && (
                 <Link
@@ -534,23 +545,24 @@ function TrialBanner() {
 
 /** Administrador da Hublynx atendendo um assinante: deixa claro de quem são os dados na tela. */
 function SupportBanner() {
-  const { activeOrganization, organizations, setActiveOrganization } = useWorkspace();
+  const { activeOrganization, setActiveOrganization } = useWorkspace();
+  const navigate = useNavigate();
   if (!activeOrganization?.support) return null;
-  const own = organizations.find((o) => !o.support);
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-950 lg:px-6">
       <span>
         <strong>Modo suporte:</strong> você está vendo somente os dados de <strong>{activeOrganization.name}</strong>.
       </span>
-      {own && (
-        <button
-          type="button"
-          onClick={() => setActiveOrganization(own.id)}
-          className="rounded-md border border-amber-400 bg-white px-3 py-1 text-xs font-bold hover:bg-amber-100"
-        >
-          Voltar para {own.name}
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={() => {
+          setActiveOrganization("");
+          void navigate({ to: "/admin/assinantes/$orgId", params: { orgId: activeOrganization.id } });
+        }}
+        className="rounded-md border border-amber-400 bg-white px-3 py-1 text-xs font-bold hover:bg-amber-100"
+      >
+        Sair do modo suporte
+      </button>
     </div>
   );
 }

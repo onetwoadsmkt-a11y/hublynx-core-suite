@@ -26,7 +26,7 @@ export const subscriberSchema = z.object({
   organizationId: z.string().uuid().optional(),
   organizationName: z.string().trim().min(1).max(160).optional(),
   role: z.enum(["org_admin", "user", "guest"]),
-  moduleCodes: z.array(z.enum(["crm", "tasks", "projects"])),
+  moduleCodes: z.array(z.enum(["crm", "projects", "atendimento", "core_ai", "forms", "tasks"])),
 }).refine((d) => Boolean(d.organizationId) !== Boolean(d.organizationName), {
   message: "Selecione uma empresa ou informe o nome da nova empresa.",
 });

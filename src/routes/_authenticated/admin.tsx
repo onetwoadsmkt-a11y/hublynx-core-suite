@@ -34,13 +34,11 @@ export const Route = createFileRoute("/_authenticated/admin")({
 
 const TABS = [
   { to: "/admin", label: "Visão geral", exact: true },
-  { to: "/admin/empresas", label: "Empresas" },
-  { to: "/admin/usuarios", label: "Usuários" },
-  { to: "/admin/precos", label: "Preços e faixas" },
-  { to: "/admin/simulador", label: "Simulador" },
-  { to: "/admin/assinaturas", label: "Assinaturas" },
+  { to: "/admin/assinantes", label: "Assinantes" },
   { to: "/admin/cobrancas", label: "Cobranças" },
-  { to: "/admin/armazenamento", label: "Consumo e planos" },
+  { to: "/admin/armazenamento", label: "Consumo" },
+  { to: "/admin/precos", label: "Planos e preços" },
+  { to: "/admin/simulador", label: "Simulador" },
 ];
 
 function AdminLayout() {
