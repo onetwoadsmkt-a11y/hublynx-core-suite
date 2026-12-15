@@ -4,10 +4,22 @@ import { PLANS, todayBR, validDocument } from "../_shared/core-plans.ts";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
-const key = Deno.env.get("ASAAS_API_KEY") ?? "";
-const token = Deno.env.get("ASAAS_WEBHOOK_TOKEN") ?? "";
+// Remove espaços e aspas de cópia sem alterar o conteúdo interno.
+function setting(value = "") {
+  const s = value.trim();
+  return s.replace(/^(['"])(.*)\1$/, "$2").trim();
+}
+
+const token = setting(Deno.env.get("ASAAS_WEBHOOK_TOKEN"));
+const key = setting(Deno.env.get("ASAAS_API_KEY"));
 const env = key.startsWith("$aact_prod_") ? "production" : key.startsWith("$aact_hmlg_") ? "sandbox" : null;
 const configured = !!env && !!token && token !== key;
+
+// Somente códigos fixos nos logs internos. Nenhum dado de credencial na resposta.
+if (!token) console.error("CORE_BILLING_WEBHOOK_REQUIRED");
+if (!key) console.error("CORE_BILLING_API_REQUIRED");
+else if (!env) console.error("CORE_BILLING_API_FORMAT");
+if (token && token === key) console.error("CORE_BILLING_REUSED_CREDENTIAL");
 const enabled = configured && (env === "sandbox" || Deno.env.get("CORE_BILLING_LIVE") === "true");
 const base = env === "production" ? "https://api.asaas.com/v3" : "https://api-sandbox.asaas.com/v3";
 
