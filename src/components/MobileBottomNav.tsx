@@ -1,3 +1,4 @@
+import { CoreMenuSignature } from "./HublynxLogo";
 import { useEffect, useRef, useState } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { AlertTriangle, ClipboardList, Menu, X } from "lucide-react";
@@ -169,6 +170,9 @@ function MoreSheet({
         <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border bg-card px-4 py-2.5 text-sm">
           <span className="font-semibold">Exibição</span>
           <span className="flex items-center gap-2"><span className="text-xs text-muted-foreground">Valores</span><ValuesLockToggle /><span className="text-xs text-muted-foreground">Tema</span><ThemeToggle /></span>
+        </div>
+        <div className="mt-4">
+          <CoreMenuSignature />
         </div>
       </div>
     </>

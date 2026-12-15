@@ -9,7 +9,7 @@ import {
 import { NotificationsBell } from "./NotificationsBell";
 import { ThemeToggle } from "./ThemeToggle";
 import { supabase } from "@/integrations/supabase/client";
-import { HublynxLogo } from "./HublynxLogo";
+import { CoreMenuSignature, HublynxLogo } from "./HublynxLogo";
 import { clearBrandCache, useWorkspace } from "@/hooks/useWorkspace";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { Input } from "@/components/ui/input";
@@ -431,6 +431,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Button>
           </div>
         )}
+        <CoreMenuSignature collapsed={collapsed} />
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
@@ -439,9 +440,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             <SheetTrigger asChild>
               <Button variant="ghost" size="icon" className="lg:hidden"><Menu className="h-5 w-5" /></Button>
             </SheetTrigger>
-            <SheetContent side="left" className="app-sidebar w-64 p-0">
-              <div className="h-16 flex items-center px-5 border-b"><HublynxLogo /></div>
-              <SidebarNav onNavigate={() => setMobileOpen(false)} />
+            <SheetContent side="left" className="app-sidebar flex w-64 flex-col gap-0 p-0">
+              <div className="h-16 flex shrink-0 items-center px-5 border-b"><HublynxLogo /></div>
+              <div className="min-h-0 flex-1 overflow-y-auto py-2">
+                <SidebarNav onNavigate={() => setMobileOpen(false)} />
+              </div>
+              <CoreMenuSignature />
             </SheetContent>
           </Sheet>
           <div className="sm:hidden">

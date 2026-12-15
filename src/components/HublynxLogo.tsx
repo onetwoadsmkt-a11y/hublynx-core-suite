@@ -66,3 +66,20 @@ export function HublynxLogo({
     </div>
   );
 }
+
+/** Assinatura da plataforma, independente da marca da empresa no topo. */
+export function CoreMenuSignature({ collapsed = false }: { collapsed?: boolean }) {
+  return (
+    <footer className="flex shrink-0 items-center justify-center gap-2 border-t px-2 py-3">
+      {collapsed ? (
+        <img src={symbolUrl} alt="Core Suite CRM" className="size-5" />
+      ) : (
+        <>
+          <span className="text-[11px] text-muted-foreground">Tecnologia</span>
+          <img src={logoUrl} alt="Core Suite CRM" className="logo-on-light h-6 w-auto" />
+          <img src={logoDarkUrl} alt="Core Suite CRM" className="logo-on-dark h-6 w-auto" />
+        </>
+      )}
+    </footer>
+  );
+}
