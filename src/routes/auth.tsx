@@ -139,7 +139,7 @@ function AuthPage() {
         className="hidden lg:flex flex-col justify-between gap-10 p-12 bg-[#071A3D] text-white"
         style={{ background: "linear-gradient(135deg,#071A3D 0%,#0a2557 60%,#00D084 180%)" }}
       >
-        <img src={coreLogoDark} width={232} height={56} alt="Core Suite CRM" className="w-[232px] h-auto" />
+        <img src={coreLogoDark} width={195} height={56} alt="Core Suite CRM" className="h-14 w-auto self-start" />
 
         <div className="max-w-lg">
           <h1 className="font-display text-4xl font-semibold leading-tight">
