@@ -25,8 +25,27 @@ function AuthCallbackPage() {
       const errorDescription = query.get("error_description") ?? hash.get("error_description");
 
       if (error) {
-        setMessage(`Falha no login: ${errorDescription || error}`);
+        // link padrão do Supabase (supabase.co/auth/v1/verify) já usado, vencido ou aberto
+        // antes pelo antivírus do e-mail: explica e leva para entrar com a senha
+        const code_ = query.get("error_code") ?? hash.get("error_code");
+        const expired = code_ === "otp_expired" || /expired|invalid/i.test(errorDescription ?? "");
+        setMessage(
+          expired
+            ? "Este link já foi usado ou venceu. Se você já confirmou, entre com o seu e-mail e senha. Se não, faça o cadastro de novo em coresuitecrm.com.br com o mesmo e-mail para receber outro link."
+            : `Falha no login: ${errorDescription || error}`,
+        );
+        window.history.replaceState(null, "", "/auth/callback");
+        if (expired) window.setTimeout(() => window.location.replace("/auth"), 6000);
         return;
+      }
+
+      // link padrão do Supabase no fluxo implícito: a sessão vem no fragmento (#access_token)
+      const accessToken = hash.get("access_token");
+      const refreshToken = hash.get("refresh_token");
+      if (accessToken && refreshToken) {
+        await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+        if (cancelled) return;
+        window.history.replaceState(null, "", "/auth/callback");
       }
 
       // acesso direto vindo do cadastro da landing: confere o token aqui mesmo, sem passar
@@ -54,9 +73,9 @@ function AuthCallbackPage() {
         }
         if (otpError) {
           setMessage(
-            "Este link de acesso já foi usado ou venceu. Se ainda não entrou, faça o cadastro de novo em coresuitecrm.com.br com o mesmo e-mail para receber outro link.",
+            "Este link já foi usado ou venceu. Se você já confirmou, entre com o seu e-mail e senha. Se não, faça o cadastro de novo em coresuitecrm.com.br com o mesmo e-mail para receber outro link.",
           );
-          window.setTimeout(() => window.location.replace("/auth"), 2500);
+          window.setTimeout(() => window.location.replace("/auth"), 6000);
           return;
         }
       }

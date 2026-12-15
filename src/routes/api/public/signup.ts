@@ -141,9 +141,11 @@ export const Route = createFileRoute("/api/public/signup")({
         try {
           const origin = await L.accessOrigin();
           const trial = await L.createLandingAccount(admin, d);
-          let link: string;
+          let link = "";
           try {
-            link = await L.verificationLink(admin, d.email, origin);
+            // no modo "Supabase envia" o próprio Supabase gera o link do e-mail; gerar outro
+            // aqui só trocaria o token da conta sem necessidade
+            if ((await L.signupMailMode(admin)) !== "supabase") link = await L.verificationLink(admin, d.email, origin);
           } catch (e) {
             if (trial.createdNow) await L.undoAccount(admin, trial.userId);
             throw e;
