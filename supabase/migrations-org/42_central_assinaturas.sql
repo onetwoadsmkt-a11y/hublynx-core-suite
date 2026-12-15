@@ -1,4 +1,4 @@
--- 42 — Central de Assinaturas: conta da Hublynx só administra, Valesafe separada,
+-- 42 — Central de Assinaturas: conta da Hublynx só administra (modo suporte isolado),
 --      novos módulos (CRM, Projetos, Atendimento, Core AI, Formulários) e plano Core AI
 --      com franquia mensal e consumo. (15/12/2026)
 --
@@ -6,20 +6,15 @@
 --  1. Modo suporte sempre isolado: quando a administradora da plataforma abre uma empresa,
 --     o banco mostra SÓ aquela empresa, mesmo que ela ainda seja membro (antes, nas empresas
 --     em que era membro, os dados apareciam juntos).
---  2. Valesafe Expansão separada da hublynx.dev@gmail.com (mesma regra da 39b): os registros
---     da Valesafe que estão no nome da hublynx.dev passam para a administradora da Valesafe e a
---     hublynx.dev sai da equipe da Valesafe. Cópia de tudo em backup_42. Se a Valesafe ainda não
---     tiver outra administradora, esta parte é pulada (aviso) e o resto continua.
+--  2. Valesafe: NADA muda nos dados (leads, tarefas, agendamentos, donos e equipe ficam iguais).
 --  3. Módulos: Formulários, Atendimento e Core AI viram módulos próprios. Quem já tem o CRM
 --     ganha Formulários e Atendimento ligados (nada some para ninguém). Agenda/Tarefas passa a
 --     ser base (sempre liberada). Core AI fica ligado só para a Valesafe (como hoje).
 --  4. Plano Core AI: franquia mensal por empresa (org_ai_plans) e registro de uso (ai_usage).
 --
--- NÃO apaga dados de negócio. Bloco para desfazer a parte 2 no fim do arquivo.
+-- NÃO apaga nem altera dados de negócio.
 
 begin;
-
-create schema if not exists backup_42;
 
 -- ---------------------------------------------------------------- 1) modo suporte isolado
 create or replace function public.set_support_org(_org uuid)
@@ -39,83 +34,10 @@ end $$;
 revoke all on function public.set_support_org(uuid) from public, anon;
 grant execute on function public.set_support_org(uuid) to authenticated;
 
--- ---------------------------------------------------------------- 2) Valesafe separada
-do $$
-declare
-  v_admin_email text := null;   -- opcional: e-mail da responsável da Valesafe (vazio = a administradora mais antiga)
-  v_val uuid := 'bb176c8f-59db-4d67-89ba-9ef29767ae29';
-  v_hub uuid;
-  v_admin uuid;
-  t text; col text; n bigint;
-begin
-  select id into v_hub from auth.users where lower(email) = 'hublynx.dev@gmail.com';
-  if v_hub is null then raise notice 'Conta hublynx.dev não encontrada: parte 2 pulada'; return; end if;
-  if not exists (select 1 from public.organizations where id = v_val) then
-    raise notice 'Valesafe não encontrada: parte 2 pulada'; return;
-  end if;
-
-  if v_admin_email is not null then
-    select id into v_admin from auth.users where lower(email) = lower(v_admin_email);
-  else
-    select m.user_id into v_admin from public.organization_members m
-    where m.organization_id = v_val and m.user_id <> v_hub and m.role = 'org_admin' and m.status = 'active'
-    order by m.created_at limit 1;
-  end if;
-  if v_admin is null or v_admin = v_hub then
-    raise notice 'A Valesafe ainda não tem administradora além da hublynx.dev: parte 2 pulada. Promova alguém a administrador da Valesafe e rode de novo.';
-    return;
-  end if;
-
-  -- tabelas com empresa e dono
-  for t in
-    select c1.table_name from information_schema.columns c1
-    join information_schema.columns c2 on c2.table_schema = c1.table_schema and c2.table_name = c1.table_name
-    join information_schema.tables tb on tb.table_schema = c1.table_schema and tb.table_name = c1.table_name and tb.table_type = 'BASE TABLE'
-    where c1.table_schema = 'public' and c1.column_name = 'owner_id' and c2.column_name = 'organization_id'
-  loop
-    execute format('create table if not exists backup_42.%I as select id, owner_id from public.%I where false', t, t);
-    execute format('insert into backup_42.%I select id, owner_id from public.%I where organization_id = %L and owner_id = %L', t, t, v_val, v_hub);
-    execute format('update public.%I set owner_id = %L where organization_id = %L and owner_id = %L', t, v_admin, v_val, v_hub);
-    get diagnostics n = row_count;
-    if n > 0 then raise notice '% → % registros passados para a Valesafe', t, n; end if;
-  end loop;
-
-  -- tabelas filhas (só dono), ligadas a um pai da Valesafe
-  for t, col in
-    select c1.table_name, c3.column_name from information_schema.columns c1
-    join information_schema.tables tb on tb.table_schema = c1.table_schema and tb.table_name = c1.table_name and tb.table_type = 'BASE TABLE'
-    join information_schema.columns c3 on c3.table_schema = c1.table_schema and c3.table_name = c1.table_name
-         and c3.column_name in ('task_id', 'project_id', 'form_id', 'lead_id')
-    where c1.table_schema = 'public' and c1.column_name = 'owner_id'
-      and not exists (select 1 from information_schema.columns c2 where c2.table_schema = 'public'
-                      and c2.table_name = c1.table_name and c2.column_name = 'organization_id')
-      and exists (select 1 from information_schema.columns ci where ci.table_schema = 'public'
-                  and ci.table_name = c1.table_name and ci.column_name = 'id')
-  loop
-    execute format('create table if not exists backup_42.%I as select id, owner_id from public.%I where false', t || '__' || col, t);
-    execute format(
-      'insert into backup_42.%I select x.id, x.owner_id from public.%I x where x.owner_id = %L and x.%I in (select id from public.%I where organization_id = %L)',
-      t || '__' || col, t, v_hub, col,
-      case col when 'task_id' then 'tasks' when 'project_id' then 'projects' when 'form_id' then 'forms' else 'leads' end, v_val);
-    execute format(
-      'update public.%I x set owner_id = %L where x.owner_id = %L and x.%I in (select id from public.%I where organization_id = %L)',
-      t, v_admin, v_hub, col,
-      case col when 'task_id' then 'tasks' when 'project_id' then 'projects' when 'form_id' then 'forms' else 'leads' end, v_val);
-    get diagnostics n = row_count;
-    if n > 0 then raise notice '% (por %) → % registros', t, col, n; end if;
-  end loop;
-
-  -- hublynx.dev sai da equipe da Valesafe (continua atendendo pelo modo suporte)
-  create table if not exists backup_42.organization_members as
-    select * from public.organization_members where organization_id = v_val and user_id = v_hub;
-  create table if not exists backup_42.user_module_permissions as
-    select * from public.user_module_permissions where organization_id = v_val and user_id = v_hub;
-  delete from public.user_module_permissions where organization_id = v_val and user_id = v_hub;
-  delete from public.organization_members where organization_id = v_val and user_id = v_hub;
-  update public.organizations set legacy_owner_id = v_admin, updated_at = now()
-   where id = v_val and legacy_owner_id = v_hub;
-  raise notice 'Valesafe separada: hublynx.dev fora da equipe';
-end $$;
+-- ---------------------------------------------------------------- 2) Valesafe
+-- Sem troca de dono e sem tirar ninguém da equipe: nenhum lead, tarefa ou agendamento da
+-- Valesafe é alterado. A hublynx.dev deixa de ver dados misturados pela parte 1 + o código
+-- (a conta da plataforma só entra em empresas pelo modo suporte).
 
 -- ---------------------------------------------------------------- 3) módulos
 insert into public.modules (code, name, description, active, public, sort_order) values
@@ -211,18 +133,3 @@ from public.organization_members m
 join public.organizations o on o.id = m.organization_id
 join auth.users u on u.id = m.user_id
 where lower(u.email) = 'hublynx.dev@gmail.com';
-
--- ============================================================================
--- DESFAZER a parte 2 (só se precisar). Rodar inteiro, de uma vez:
--- ============================================================================
--- begin;
--- do $$ declare t text; begin
---   for t in select table_name from information_schema.tables where table_schema = 'backup_42'
---     and table_name not in ('organization_members','user_module_permissions') loop
---     execute format('update public.%I x set owner_id = b.owner_id from backup_42.%I b where x.id = b.id',
---                    split_part(t, '__', 1), t);
---   end loop;
--- end $$;
--- insert into public.organization_members select * from backup_42.organization_members on conflict do nothing;
--- insert into public.user_module_permissions select * from backup_42.user_module_permissions on conflict do nothing;
--- commit;
