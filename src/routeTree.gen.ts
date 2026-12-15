@@ -39,13 +39,8 @@ import { Route as PortalProjectIdRouteImport } from './routes/portal.$projectId'
 import { Route as PortalAcessoRouteImport } from './routes/portal.acesso'
 import { Route as PortalEntrarRouteImport } from './routes/portal.entrar'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin.index'
-import { Route as AuthenticatedAdminArmazenamentoRouteImport } from './routes/_authenticated/admin.armazenamento'
-import { Route as AuthenticatedAdminAssinaturasRouteImport } from './routes/_authenticated/admin.assinaturas'
-import { Route as AuthenticatedAdminCobrancasRouteImport } from './routes/_authenticated/admin.cobrancas'
-import { Route as AuthenticatedAdminEmpresasRouteImport } from './routes/_authenticated/admin.empresas'
-import { Route as AuthenticatedAdminPrecosRouteImport } from './routes/_authenticated/admin.precos'
-import { Route as AuthenticatedAdminSimuladorRouteImport } from './routes/_authenticated/admin.simulador'
-import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin.usuarios'
+import { Route as AuthenticatedAdminEmailRouteImport } from './routes/_authenticated/admin.email'
+import { Route as AuthenticatedAdminPlanosRouteImport } from './routes/_authenticated/admin.planos'
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
 import { Route as AuthenticatedAppHojeRouteImport } from './routes/_authenticated/app.hoje'
 import { Route as AuthenticatedAppLembretesRouteImport } from './routes/_authenticated/app.lembretes'
@@ -234,46 +229,15 @@ const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthenticatedAdminRoute,
 } as any)
-const AuthenticatedAdminArmazenamentoRoute =
-  AuthenticatedAdminArmazenamentoRouteImport.update({
-    id: '/armazenamento',
-    path: '/armazenamento',
-    getParentRoute: () => AuthenticatedAdminRoute,
-  } as any)
-const AuthenticatedAdminAssinaturasRoute =
-  AuthenticatedAdminAssinaturasRouteImport.update({
-    id: '/assinaturas',
-    path: '/assinaturas',
-    getParentRoute: () => AuthenticatedAdminRoute,
-  } as any)
-const AuthenticatedAdminCobrancasRoute =
-  AuthenticatedAdminCobrancasRouteImport.update({
-    id: '/cobrancas',
-    path: '/cobrancas',
-    getParentRoute: () => AuthenticatedAdminRoute,
-  } as any)
-const AuthenticatedAdminEmpresasRoute =
-  AuthenticatedAdminEmpresasRouteImport.update({
-    id: '/empresas',
-    path: '/empresas',
-    getParentRoute: () => AuthenticatedAdminRoute,
-  } as any)
-const AuthenticatedAdminPrecosRoute =
-  AuthenticatedAdminPrecosRouteImport.update({
-    id: '/precos',
-    path: '/precos',
-    getParentRoute: () => AuthenticatedAdminRoute,
-  } as any)
-const AuthenticatedAdminSimuladorRoute =
-  AuthenticatedAdminSimuladorRouteImport.update({
-    id: '/simulador',
-    path: '/simulador',
-    getParentRoute: () => AuthenticatedAdminRoute,
-  } as any)
-const AuthenticatedAdminUsuariosRoute =
-  AuthenticatedAdminUsuariosRouteImport.update({
-    id: '/usuarios',
-    path: '/usuarios',
+const AuthenticatedAdminEmailRoute = AuthenticatedAdminEmailRouteImport.update({
+  id: '/email',
+  path: '/email',
+  getParentRoute: () => AuthenticatedAdminRoute,
+} as any)
+const AuthenticatedAdminPlanosRoute =
+  AuthenticatedAdminPlanosRouteImport.update({
+    id: '/planos',
+    path: '/planos',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAppIndexRoute = AuthenticatedAppIndexRouteImport.update({
@@ -500,13 +464,8 @@ export interface FileRoutesByFullPath {
   '/portal/acesso': typeof PortalAcessoRoute
   '/portal/entrar': typeof PortalEntrarRoute
   '/portal/': typeof PortalIndexRoute
-  '/admin/armazenamento': typeof AuthenticatedAdminArmazenamentoRoute
-  '/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
-  '/admin/cobrancas': typeof AuthenticatedAdminCobrancasRoute
-  '/admin/empresas': typeof AuthenticatedAdminEmpresasRoute
-  '/admin/precos': typeof AuthenticatedAdminPrecosRoute
-  '/admin/simulador': typeof AuthenticatedAdminSimuladorRoute
-  '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/admin/email': typeof AuthenticatedAdminEmailRoute
+  '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/app/hoje': typeof AuthenticatedAppHojeRoute
   '/app/lembretes': typeof AuthenticatedAppLembretesRoute
   '/app/mais': typeof AuthenticatedAppMaisRoute
@@ -569,13 +528,8 @@ export interface FileRoutesByTo {
   '/portal/acesso': typeof PortalAcessoRoute
   '/portal/entrar': typeof PortalEntrarRoute
   '/portal': typeof PortalIndexRoute
-  '/admin/armazenamento': typeof AuthenticatedAdminArmazenamentoRoute
-  '/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
-  '/admin/cobrancas': typeof AuthenticatedAdminCobrancasRoute
-  '/admin/empresas': typeof AuthenticatedAdminEmpresasRoute
-  '/admin/precos': typeof AuthenticatedAdminPrecosRoute
-  '/admin/simulador': typeof AuthenticatedAdminSimuladorRoute
-  '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/admin/email': typeof AuthenticatedAdminEmailRoute
+  '/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/app/hoje': typeof AuthenticatedAppHojeRoute
   '/app/lembretes': typeof AuthenticatedAppLembretesRoute
   '/app/mais': typeof AuthenticatedAppMaisRoute
@@ -643,13 +597,8 @@ export interface FileRoutesById {
   '/portal/acesso': typeof PortalAcessoRoute
   '/portal/entrar': typeof PortalEntrarRoute
   '/portal/': typeof PortalIndexRoute
-  '/_authenticated/admin/armazenamento': typeof AuthenticatedAdminArmazenamentoRoute
-  '/_authenticated/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
-  '/_authenticated/admin/cobrancas': typeof AuthenticatedAdminCobrancasRoute
-  '/_authenticated/admin/empresas': typeof AuthenticatedAdminEmpresasRoute
-  '/_authenticated/admin/precos': typeof AuthenticatedAdminPrecosRoute
-  '/_authenticated/admin/simulador': typeof AuthenticatedAdminSimuladorRoute
-  '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
+  '/_authenticated/admin/email': typeof AuthenticatedAdminEmailRoute
+  '/_authenticated/admin/planos': typeof AuthenticatedAdminPlanosRoute
   '/_authenticated/app/hoje': typeof AuthenticatedAppHojeRoute
   '/_authenticated/app/lembretes': typeof AuthenticatedAppLembretesRoute
   '/_authenticated/app/mais': typeof AuthenticatedAppMaisRoute
@@ -717,13 +666,8 @@ export interface FileRouteTypes {
     | '/portal/acesso'
     | '/portal/entrar'
     | '/portal/'
-    | '/admin/armazenamento'
-    | '/admin/assinaturas'
-    | '/admin/cobrancas'
-    | '/admin/empresas'
-    | '/admin/precos'
-    | '/admin/simulador'
-    | '/admin/usuarios'
+    | '/admin/email'
+    | '/admin/planos'
     | '/app/hoje'
     | '/app/lembretes'
     | '/app/mais'
@@ -786,13 +730,8 @@ export interface FileRouteTypes {
     | '/portal/acesso'
     | '/portal/entrar'
     | '/portal'
-    | '/admin/armazenamento'
-    | '/admin/assinaturas'
-    | '/admin/cobrancas'
-    | '/admin/empresas'
-    | '/admin/precos'
-    | '/admin/simulador'
-    | '/admin/usuarios'
+    | '/admin/email'
+    | '/admin/planos'
     | '/app/hoje'
     | '/app/lembretes'
     | '/app/mais'
@@ -859,13 +798,8 @@ export interface FileRouteTypes {
     | '/portal/acesso'
     | '/portal/entrar'
     | '/portal/'
-    | '/_authenticated/admin/armazenamento'
-    | '/_authenticated/admin/assinaturas'
-    | '/_authenticated/admin/cobrancas'
-    | '/_authenticated/admin/empresas'
-    | '/_authenticated/admin/precos'
-    | '/_authenticated/admin/simulador'
-    | '/_authenticated/admin/usuarios'
+    | '/_authenticated/admin/email'
+    | '/_authenticated/admin/planos'
     | '/_authenticated/app/hoje'
     | '/_authenticated/app/lembretes'
     | '/_authenticated/app/mais'
@@ -1138,53 +1072,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminIndexRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
-    '/_authenticated/admin/armazenamento': {
-      id: '/_authenticated/admin/armazenamento'
-      path: '/armazenamento'
-      fullPath: '/admin/armazenamento'
-      preLoaderRoute: typeof AuthenticatedAdminArmazenamentoRouteImport
+    '/_authenticated/admin/email': {
+      id: '/_authenticated/admin/email'
+      path: '/email'
+      fullPath: '/admin/email'
+      preLoaderRoute: typeof AuthenticatedAdminEmailRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
-    '/_authenticated/admin/assinaturas': {
-      id: '/_authenticated/admin/assinaturas'
-      path: '/assinaturas'
-      fullPath: '/admin/assinaturas'
-      preLoaderRoute: typeof AuthenticatedAdminAssinaturasRouteImport
-      parentRoute: typeof AuthenticatedAdminRoute
-    }
-    '/_authenticated/admin/cobrancas': {
-      id: '/_authenticated/admin/cobrancas'
-      path: '/cobrancas'
-      fullPath: '/admin/cobrancas'
-      preLoaderRoute: typeof AuthenticatedAdminCobrancasRouteImport
-      parentRoute: typeof AuthenticatedAdminRoute
-    }
-    '/_authenticated/admin/empresas': {
-      id: '/_authenticated/admin/empresas'
-      path: '/empresas'
-      fullPath: '/admin/empresas'
-      preLoaderRoute: typeof AuthenticatedAdminEmpresasRouteImport
-      parentRoute: typeof AuthenticatedAdminRoute
-    }
-    '/_authenticated/admin/precos': {
-      id: '/_authenticated/admin/precos'
-      path: '/precos'
-      fullPath: '/admin/precos'
-      preLoaderRoute: typeof AuthenticatedAdminPrecosRouteImport
-      parentRoute: typeof AuthenticatedAdminRoute
-    }
-    '/_authenticated/admin/simulador': {
-      id: '/_authenticated/admin/simulador'
-      path: '/simulador'
-      fullPath: '/admin/simulador'
-      preLoaderRoute: typeof AuthenticatedAdminSimuladorRouteImport
-      parentRoute: typeof AuthenticatedAdminRoute
-    }
-    '/_authenticated/admin/usuarios': {
-      id: '/_authenticated/admin/usuarios'
-      path: '/usuarios'
-      fullPath: '/admin/usuarios'
-      preLoaderRoute: typeof AuthenticatedAdminUsuariosRouteImport
+    '/_authenticated/admin/planos': {
+      id: '/_authenticated/admin/planos'
+      path: '/planos'
+      fullPath: '/admin/planos'
+      preLoaderRoute: typeof AuthenticatedAdminPlanosRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/app/': {
@@ -1429,26 +1328,16 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedAdminRouteChildren {
-  AuthenticatedAdminArmazenamentoRoute: typeof AuthenticatedAdminArmazenamentoRoute
-  AuthenticatedAdminAssinaturasRoute: typeof AuthenticatedAdminAssinaturasRoute
-  AuthenticatedAdminCobrancasRoute: typeof AuthenticatedAdminCobrancasRoute
-  AuthenticatedAdminEmpresasRoute: typeof AuthenticatedAdminEmpresasRoute
-  AuthenticatedAdminPrecosRoute: typeof AuthenticatedAdminPrecosRoute
-  AuthenticatedAdminSimuladorRoute: typeof AuthenticatedAdminSimuladorRoute
-  AuthenticatedAdminUsuariosRoute: typeof AuthenticatedAdminUsuariosRoute
+  AuthenticatedAdminEmailRoute: typeof AuthenticatedAdminEmailRoute
+  AuthenticatedAdminPlanosRoute: typeof AuthenticatedAdminPlanosRoute
   AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
   AuthenticatedAdminAssinantesOrgIdRoute: typeof AuthenticatedAdminAssinantesOrgIdRoute
   AuthenticatedAdminAssinantesIndexRoute: typeof AuthenticatedAdminAssinantesIndexRoute
 }
 
 const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
-  AuthenticatedAdminArmazenamentoRoute: AuthenticatedAdminArmazenamentoRoute,
-  AuthenticatedAdminAssinaturasRoute: AuthenticatedAdminAssinaturasRoute,
-  AuthenticatedAdminCobrancasRoute: AuthenticatedAdminCobrancasRoute,
-  AuthenticatedAdminEmpresasRoute: AuthenticatedAdminEmpresasRoute,
-  AuthenticatedAdminPrecosRoute: AuthenticatedAdminPrecosRoute,
-  AuthenticatedAdminSimuladorRoute: AuthenticatedAdminSimuladorRoute,
-  AuthenticatedAdminUsuariosRoute: AuthenticatedAdminUsuariosRoute,
+  AuthenticatedAdminEmailRoute: AuthenticatedAdminEmailRoute,
+  AuthenticatedAdminPlanosRoute: AuthenticatedAdminPlanosRoute,
   AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
   AuthenticatedAdminAssinantesOrgIdRoute:
     AuthenticatedAdminAssinantesOrgIdRoute,

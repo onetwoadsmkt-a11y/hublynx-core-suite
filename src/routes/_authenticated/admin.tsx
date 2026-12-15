@@ -1,4 +1,4 @@
-import { createFileRoute, Link, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -7,7 +7,7 @@ export const Route = createFileRoute("/_authenticated/admin")({
       { title: "Central Administrativa — Hublynx" },
       {
         name: "description",
-        content: "Empresas, módulos, usuários, preços, faixas de recursos e simulador comercial.",
+        content: "Métricas, assinaturas, planos e e-mail do Core Suite.",
       },
       { property: "og:title", content: "Central Administrativa — Hublynx" },
       {
@@ -32,35 +32,10 @@ export const Route = createFileRoute("/_authenticated/admin")({
   notFoundComponent: () => <div className="p-6">Não encontrado.</div>,
 });
 
-const TABS = [
-  { to: "/admin", label: "Visão geral", exact: true },
-  { to: "/admin/assinantes", label: "Assinantes" },
-  { to: "/admin/cobrancas", label: "Cobranças" },
-  { to: "/admin/armazenamento", label: "Consumo" },
-  { to: "/admin/precos", label: "Planos e preços" },
-  { to: "/admin/simulador", label: "Simulador" },
-];
-
 function AdminLayout() {
   return (
-    <div className="flex min-h-screen flex-col">
-      <nav className="border-b bg-card px-4 md:px-6">
-        <div className="mx-auto flex max-w-6xl gap-1 overflow-x-auto">
-          {TABS.map((t) => (
-            <Link
-              key={t.to}
-              to={t.to}
-              activeOptions={{ exact: !!t.exact }}
-              className="whitespace-nowrap border-b-2 border-transparent px-3 py-3 text-sm text-muted-foreground transition-colors hover:text-foreground [&.active]:border-primary [&.active]:text-foreground"
-            >
-              {t.label}
-            </Link>
-          ))}
-        </div>
-      </nav>
-      <div className="mx-auto w-full max-w-6xl px-4 py-6 md:px-6">
-        <Outlet />
-      </div>
+    <div className="mx-auto w-full max-w-6xl px-4 py-6 md:px-6">
+      <Outlet />
     </div>
   );
 }

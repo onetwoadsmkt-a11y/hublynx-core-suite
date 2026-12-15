@@ -4,25 +4,79 @@
  * A cobrança automática do Asaas ainda usa só o Plano Core (supabase/functions/_shared/core-plans.ts).
  */
 
-export const PRICES = {
+export type PriceTable = {
   /** Plano Core mensal: CRM, Formulários, Projetos, Agenda e portal do cliente. */
+  core: number;
+  /** Plano Core anual, valor por mês. */
+  coreAnnualMonthly: number;
+  includedFullUsers: number;
+  extraFullUser: number;
+  projectUser: number;
+  /** Cobra no máximo este número de usuários (os incluídos contam). */
+  userCap: number;
+  /** Análises do Core AI incluídas no plano. */
+  aiIncluded: number;
+  /** Pacotes pagos do Core AI. */
+  aiPacks: { quota: number; price: number }[];
+};
+
+/** Tabela padrão (Central › Configuração de planos grava por cima, em pricing_config "core.*"). */
+export const DEFAULT_PRICES: PriceTable = {
   core: 169.9,
-  /** Plano Core anual, por mês (R$ 1.699,00 por ano). */
   coreAnnualMonthly: 141.58,
   includedFullUsers: 3,
   extraFullUser: 39.9,
   projectUser: 14.9,
-  /** Cobra no máximo este número de usuários (os incluídos contam). */
   userCap: 10,
   aiIncluded: 50,
+  aiPacks: [
+    { quota: 300, price: 59.9 },
+    { quota: 1000, price: 149.9 },
+  ],
+};
+/** Compatibilidade: a tabela padrão. */
+export const PRICES = DEFAULT_PRICES;
+
+/** Chaves em pricing_config. */
+export const PRICE_KEYS = {
+  core: "core.plan_monthly",
+  coreAnnualMonthly: "core.plan_annual_monthly",
+  includedFullUsers: "core.included_full_users",
+  extraFullUser: "core.extra_full_user",
+  projectUser: "core.project_user",
+  userCap: "core.user_cap",
+  aiIncluded: "core.ai_included",
+  ai1Quota: "core.ai_pack1_quota",
+  ai1Price: "core.ai_pack1_price",
+  ai2Quota: "core.ai_pack2_quota",
+  ai2Price: "core.ai_pack2_price",
 } as const;
 
-/** Pacotes do Core AI (análises por mês → valor). 50 = incluído no plano. */
-export const AI_PACKAGES = [
-  { quota: 50, price: 0, label: "Incluído no plano" },
-  { quota: 300, price: 59.9, label: "Core AI 300" },
-  { quota: 1000, price: 149.9, label: "Core AI 1.000" },
-] as const;
+/** Monta a tabela a partir de pricing_config (chave → valor); o que faltar vem do padrão. */
+export function priceTableFrom(map: Record<string, number | undefined>): PriceTable {
+  const v = (k: string, d: number) => (typeof map[k] === "number" && Number.isFinite(map[k]) ? (map[k] as number) : d);
+  const D = DEFAULT_PRICES;
+  return {
+    core: v(PRICE_KEYS.core, D.core),
+    coreAnnualMonthly: v(PRICE_KEYS.coreAnnualMonthly, D.coreAnnualMonthly),
+    includedFullUsers: Math.round(v(PRICE_KEYS.includedFullUsers, D.includedFullUsers)),
+    extraFullUser: v(PRICE_KEYS.extraFullUser, D.extraFullUser),
+    projectUser: v(PRICE_KEYS.projectUser, D.projectUser),
+    userCap: Math.round(v(PRICE_KEYS.userCap, D.userCap)),
+    aiIncluded: Math.round(v(PRICE_KEYS.aiIncluded, D.aiIncluded)),
+    aiPacks: [
+      { quota: Math.round(v(PRICE_KEYS.ai1Quota, D.aiPacks[0].quota)), price: v(PRICE_KEYS.ai1Price, D.aiPacks[0].price) },
+      { quota: Math.round(v(PRICE_KEYS.ai2Quota, D.aiPacks[1].quota)), price: v(PRICE_KEYS.ai2Price, D.aiPacks[1].price) },
+    ],
+  };
+}
+
+/** Pacotes do Core AI (o incluído primeiro). */
+export function aiPackages(p: PriceTable = DEFAULT_PRICES) {
+  return [{ quota: p.aiIncluded, price: 0, label: "Incluído no plano" }, ...p.aiPacks.map((x) => ({ ...x, label: `Core AI ${x.quota.toLocaleString("pt-BR")}` }))];
+}
+/** Compatibilidade: pacotes da tabela padrão. */
+export const AI_PACKAGES = aiPackages(DEFAULT_PRICES);
 
 export type MemberKind = "completo" | "projeto" | "portal";
 
@@ -47,14 +101,14 @@ export type ContractTerms = {
   autoRenew: boolean;
 };
 
-export const DEFAULT_TERMS: ContractTerms = { fixedPrice: null, includedUsers: null, userCap: PRICES.userCap, autoRenew: true };
+export const DEFAULT_TERMS: ContractTerms = { fixedPrice: null, includedUsers: null, userCap: DEFAULT_PRICES.userCap, autoRenew: true };
 
 export type AiPlanInput = { quota: number; price: number | null; active: boolean; freeUntil: string | null } | null;
 
 export type BillLine = { key: string; label: string; detail: string; amount: number; free?: boolean };
 
-export function aiPackagePrice(quota: number, stored: number | null): number {
-  const pkg = AI_PACKAGES.find((p) => p.quota === quota);
+export function aiPackagePrice(quota: number, stored: number | null, prices: PriceTable = DEFAULT_PRICES): number {
+  const pkg = aiPackages(prices).find((p) => p.quota === quota);
   return pkg ? pkg.price : Math.max(0, stored ?? 0);
 }
 
@@ -74,8 +128,10 @@ export function computeBill(input: {
   terms?: Partial<ContractTerms> | null;
   ai: AiPlanInput;
   today: string;
+  prices?: PriceTable;
 }): { lines: BillLine[]; total: number; counted: number; free: number; capped: number } {
-  const t = { ...DEFAULT_TERMS, ...(input.terms ?? {}) };
+  const PRICES = input.prices ?? DEFAULT_PRICES;
+  const t = { ...DEFAULT_TERMS, userCap: PRICES.userCap, ...(input.terms ?? {}) };
   const lines: BillLine[] = [];
   const fixed = t.fixedPrice != null && t.fixedPrice >= 0;
   const base = fixed ? (t.fixedPrice as number) : input.cycle === "anual" ? PRICES.coreAnnualMonthly : PRICES.core;
@@ -133,7 +189,7 @@ export function computeBill(input: {
   lines.push({ key: "portal", label: "Clientes no portal", detail: `${input.portal} acompanhando projetos`, amount: 0, free: true });
 
   if (input.ai && input.ai.active) {
-    const price = aiPackagePrice(input.ai.quota, input.ai.price);
+    const price = aiPackagePrice(input.ai.quota, input.ai.price, PRICES);
     const freeAi = !!input.ai.freeUntil && input.today <= input.ai.freeUntil.slice(0, 10);
     lines.push({
       key: "ai",

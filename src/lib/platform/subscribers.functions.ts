@@ -6,6 +6,7 @@ import { CORE_MODULES } from "@/lib/org/modules-map";
 import { monthStartBR, DEFAULT_AI_QUOTA } from "@/lib/ai/core-ai-plan";
 import { computeBill, memberKind } from "@/lib/billing/pricing";
 import { todayBR } from "@/lib/billing/plans";
+import { loadPriceTable } from "@/lib/billing/price-table.server";
 import { countMembers, readTerms } from "@/lib/billing/my-billing.functions";
 
 /**
@@ -115,6 +116,7 @@ export const listSubscriberHub = createServerFn({ method: "GET" })
     ]);
     const termsByOrg = new Map<string, any>(((termsRes.error ? [] : termsRes.data) ?? []).map((t: any) => [t.organization_id, t]));
     const today = todayBR();
+    const prices = await loadPriceTable(db);
     const aiReady = !missing(aiPlans.error);
     const codeById = new Map<string, string>(mods.map((m) => [m.id, m.code]));
     const latest = new Map<string, any>();
@@ -149,6 +151,7 @@ export const listSubscriberHub = createServerFn({ method: "GET" })
         terms: t ? { fixedPrice: t.fixed_price === null ? null : Number(t.fixed_price), includedUsers: t.included_users, userCap: Number(t.user_cap ?? 10), autoRenew: t.auto_renew !== false } : null,
         ai: modules.includes("core_ai") ? { quota: Number(plan?.monthly_quota ?? DEFAULT_AI_QUOTA), price: plan ? Number(plan.price_monthly) : 0, active: plan ? !!plan.active : true, freeUntil: plan?.free_until ?? null } : null,
         today,
+        prices,
       });
       return {
         monthly: bill.total,
@@ -227,7 +230,7 @@ export const getSubscriberDetail = createServerFn({ method: "GET" })
       return (u?.user_metadata?.full_name as string | undefined) || u?.email || "—";
     };
 
-    const [terms, people] = await Promise.all([readTerms(db, id), countMembers(db, id)]);
+    const [terms, people, prices] = await Promise.all([readTerms(db, id), countMembers(db, id), loadPriceTable(db)]);
     const aiOn = enabled.has("core_ai");
     const bill = computeBill({
       full: people.full,
@@ -237,9 +240,11 @@ export const getSubscriberDetail = createServerFn({ method: "GET" })
       terms: terms.configured ? terms : null,
       ai: aiOn ? { quota: Number(planRes.data?.monthly_quota ?? DEFAULT_AI_QUOTA), price: planRes.data ? Number(planRes.data.price_monthly) : 0, active: planRes.data ? !!planRes.data.active : true, freeUntil: (planRes.data?.free_until ?? null) as string | null } : null,
       today: todayBR(),
+      prices,
     });
 
     return {
+      prices,
       terms: { configured: terms.configured, fixedPrice: terms.fixedPrice, includedUsers: terms.includedUsers, userCap: terms.userCap, autoRenew: terms.autoRenew, notes: terms.notes },
       people: { full: people.full, project: people.project, portal: people.portal },
       bill,
@@ -455,4 +460,115 @@ export const measureSubscriberUsage = createServerFn({ method: "POST" })
     });
     if (error) throw new Error(error.message);
     return { ok: true as const };
+  });
+
+// ---------------------------------------------------------------- configuração de planos
+
+export const getPriceConfig = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const db = await adminDb(context.supabase, context.userId);
+    const prices = await loadPriceTable(db);
+    const { data } = await db
+      .from("pricing_config")
+      .select("key, value, valid_from, note")
+      .like("key", "core.%")
+      .order("valid_from", { ascending: false })
+      .limit(30);
+    return { prices, history: ((data ?? []) as any[]).map((r) => ({ key: r.key as string, value: Number(r.value), at: r.valid_from as string, note: (r.note ?? null) as string | null })) };
+  });
+
+const money = z.number().min(0).max(100_000);
+const count = z.number().int().min(0).max(100_000);
+
+export const savePriceConfig = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({
+      core: money, coreAnnualMonthly: money, includedFullUsers: count, extraFullUser: money, projectUser: money,
+      userCap: count, aiIncluded: count, ai1Quota: count, ai1Price: money, ai2Quota: count, ai2Price: money,
+      note: z.string().trim().max(200).optional(),
+    }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await adminDb(context.supabase, context.userId);
+    const { PRICE_KEYS } = await import("@/lib/billing/pricing");
+    const current = await loadPriceTable(db);
+    const now: Record<string, number> = {
+      [PRICE_KEYS.core]: current.core, [PRICE_KEYS.coreAnnualMonthly]: current.coreAnnualMonthly,
+      [PRICE_KEYS.includedFullUsers]: current.includedFullUsers, [PRICE_KEYS.extraFullUser]: current.extraFullUser,
+      [PRICE_KEYS.projectUser]: current.projectUser, [PRICE_KEYS.userCap]: current.userCap, [PRICE_KEYS.aiIncluded]: current.aiIncluded,
+      [PRICE_KEYS.ai1Quota]: current.aiPacks[0]!.quota, [PRICE_KEYS.ai1Price]: current.aiPacks[0]!.price,
+      [PRICE_KEYS.ai2Quota]: current.aiPacks[1]!.quota, [PRICE_KEYS.ai2Price]: current.aiPacks[1]!.price,
+    };
+    const next: Record<string, number> = {
+      [PRICE_KEYS.core]: data.core, [PRICE_KEYS.coreAnnualMonthly]: data.coreAnnualMonthly,
+      [PRICE_KEYS.includedFullUsers]: data.includedFullUsers, [PRICE_KEYS.extraFullUser]: data.extraFullUser,
+      [PRICE_KEYS.projectUser]: data.projectUser, [PRICE_KEYS.userCap]: data.userCap, [PRICE_KEYS.aiIncluded]: data.aiIncluded,
+      [PRICE_KEYS.ai1Quota]: data.ai1Quota, [PRICE_KEYS.ai1Price]: data.ai1Price,
+      [PRICE_KEYS.ai2Quota]: data.ai2Quota, [PRICE_KEYS.ai2Price]: data.ai2Price,
+    };
+    let changed = 0;
+    for (const [key, value] of Object.entries(next)) {
+      if (Math.abs((now[key] ?? NaN) - value) < 0.001) continue;
+      await db.from("pricing_config").update({ active: false }).eq("key", key).eq("active", true);
+      const { error } = await db.from("pricing_config").insert({ key, value, note: data.note ?? null, changed_by: context.userId });
+      if (error) throw new Error(error.message);
+      changed++;
+    }
+    return { ok: true as const, changed };
+  });
+
+// ---------------------------------------------------------------- ativar, desativar e excluir
+
+const HUBLYNX_ORG = "2d4ce02e-5e15-4b0d-8192-0ca9a63aff1f";
+
+/** Desativar = empresa suspensa (ninguém entra, dados guardados). Ativar = volta a ativa. */
+export const setSubscriberActive = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ orgId: uuid, active: z.boolean() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await adminDb(context.supabase, context.userId);
+    if (data.orgId === HUBLYNX_ORG) throw new Error("A empresa da Hublynx não pode ser desativada por aqui.");
+    const now = new Date().toISOString();
+    const { error } = await db.from("organizations").update({ status: data.active ? "active" : "suspended", updated_at: now }).eq("id", data.orgId);
+    if (error) throw new Error(error.message);
+    await db.from("subscriptions").update({ status: data.active ? "ativo" : "suspenso", updated_at: now }).eq("organization_id", data.orgId);
+    return { ok: true as const };
+  });
+
+/**
+ * Excluir de vez: só empresa já desativada e com o nome digitado. Apaga todos os dados da
+ * empresa numa transação (função delete_organization, migração 44) e depois os logins que só
+ * pertenciam a ela (nunca administradores da plataforma).
+ */
+export const deleteSubscriberOrg = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ orgId: uuid, confirmName: z.string().trim().min(1).max(200) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await adminDb(context.supabase, context.userId);
+    if (data.orgId === HUBLYNX_ORG) throw new Error("A empresa da Hublynx não pode ser excluída.");
+    const { data: org } = await db.from("organizations").select("name, status").eq("id", data.orgId).maybeSingle();
+    if (!org) throw new Error("Empresa não encontrada.");
+    if (org.status !== "suspended" && org.status !== "cancelled") throw new Error("Desative a conta antes de excluir.");
+    if (org.name.trim().toLowerCase() !== data.confirmName.trim().toLowerCase()) throw new Error("O nome digitado não confere.");
+    const { data: members } = await db.from("organization_members").select("user_id").eq("organization_id", data.orgId);
+    const ids = [...new Set(((members ?? []) as any[]).map((m) => m.user_id as string))];
+    const { error } = await db.rpc("delete_organization", { _org: data.orgId });
+    if (error) {
+      if (/function .*delete_organization|does not exist|schema cache/i.test(error.message)) throw new Error("Rode a migração 44 para excluir contas.");
+      throw new Error(`O banco não apagou a empresa (ela continua desativada): ${error.message}`);
+    }
+    let users = 0;
+    for (const uid of ids) {
+      if (uid === context.userId) continue;
+      const [{ count }, { data: pa }] = await Promise.all([
+        db.from("organization_members").select("id", { count: "exact", head: true }).eq("user_id", uid),
+        db.from("platform_admins").select("user_id").eq("user_id", uid).maybeSingle(),
+      ]);
+      if ((count ?? 0) > 0 || pa) continue;
+      const del = await db.auth.admin.deleteUser(uid);
+      if (!del.error) users++;
+    }
+    return { ok: true as const, users };
   });

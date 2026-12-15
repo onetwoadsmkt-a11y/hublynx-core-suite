@@ -5,7 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
 import { Check, MessageCircle, RefreshCw, Sparkles } from "lucide-react";
 import { getMyBilling, type MyBilling } from "@/lib/billing/my-billing.functions";
-import { AI_PACKAGES, PRICES } from "@/lib/billing/pricing";
+import { aiPackages } from "@/lib/billing/pricing";
 import { brl, dateBR, mb, planLabel, UsageBar } from "@/components/admin/subscriber-ui";
 import { cn } from "@/lib/utils";
 
@@ -210,6 +210,7 @@ function Tile({ k, v }: { k: string; v: string }) {
 // ---------------------------------------------------------------- Complementos
 
 function AddonsTab({ d }: { d: MyBilling }) {
+  const PRICES = d.prices;
   const current = d.ai.enabled ? d.ai.quota : 0;
   const freeUntil = d.ai.freeUntil && d.today <= d.ai.freeUntil.slice(0, 10) ? d.ai.freeUntil : null;
   return (
@@ -222,7 +223,7 @@ function AddonsTab({ d }: { d: MyBilling }) {
         <p className="text-sm text-white/85">Análise de qualificação dos leads com IA. Escolha a franquia do mês:</p>
         {freeUntil && <p className="rounded-lg bg-white/10 px-3 py-2 text-sm">Seu plano atual de {current} análises está <strong>sem custo até {dateBR(freeUntil)}</strong>.</p>}
         <div className="grid grid-cols-3 gap-2.5">
-          {AI_PACKAGES.map((p) => {
+          {aiPackages(PRICES).map((p) => {
             const on = current === p.quota;
             return (
               <div key={p.quota} className={cn("rounded-xl p-3", on ? "border-2 border-[#7CE8BF] bg-white/10" : "border border-white/25")}>
@@ -289,6 +290,7 @@ function Price({ k, v, good }: { k: string; v: string; good?: boolean }) {
 // ---------------------------------------------------------------- Uso
 
 function UsageTab({ d }: { d: MyBilling }) {
+  const PRICES = d.prices;
   const n = (v: number | null) => (v === null ? "—" : v.toLocaleString("pt-BR"));
   const incl = d.terms.includedUsers;
   const rows: { label: string; value: string; used: number; limit: number; hint: string }[] = [

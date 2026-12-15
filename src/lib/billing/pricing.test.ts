@@ -52,3 +52,13 @@ describe("aviso de cobrança", () => {
     assert.equal(billingNotice({ ...b, viaAsaas: false, status: "atrasado" }, T, true), null);
   });
 });
+
+describe("tabela configurável", () => {
+  it("valores gravados substituem o padrão e entram no cálculo", async () => {
+    const { priceTableFrom, PRICE_KEYS } = await import("./pricing");
+    const p = priceTableFrom({ [PRICE_KEYS.projectUser]: 9.9, [PRICE_KEYS.ai1Price]: 49.9 });
+    assert.equal(p.core, 169.9);
+    assert.equal(p.projectUser, 9.9);
+    assert.equal(computeBill({ full: 3, project: 2, portal: 0, ai: { quota: 300, price: 0, active: true, freeUntil: null }, today: T, prices: p }).total, 239.6);
+  });
+});

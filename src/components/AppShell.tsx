@@ -39,7 +39,7 @@ import { isProjectOnlyAccess, orgModuleForPath } from "@/lib/org/modules-map";
 import { useMyTasks } from "@/hooks/useMyTasks";
 import { runTaskNotificationsNow } from "@/lib/tasks/my-tasks.functions";
 import { ClipboardList, KeyRound } from "lucide-react";
-import { CreditCard, Globe, ReceiptText } from "lucide-react";
+import { CreditCard, Globe, Mail } from "lucide-react";
 import { WorkspaceSwitcher } from "@/components/workspaces/WorkspaceSwitcher";
 import { PriorityAlertModal, usePriorityAlerts } from "@/components/tasks/PriorityAlerts";
 import { LeadCardHost } from "@/components/pipeline/LeadCardHost";
@@ -94,13 +94,11 @@ const ADMIN_GROUPS: NavGroup[] = [
     section: "Central Administrativa",
     items: [
       { to: "/admin", label: "Visão geral", icon: LayoutDashboard },
-      { to: "/admin/assinantes", label: "Assinantes", icon: Building2 },
-      { to: "/admin/cobrancas", label: "Cobranças", icon: ReceiptText },
-      { to: "/admin/precos", label: "Planos e preços", icon: CreditCard },
-      { to: "/admin/simulador", label: "Simulador", icon: BarChart3 },
+      { to: "/admin/assinantes", label: "Assinaturas", icon: Building2 },
+      { to: "/admin/planos", label: "Configuração de planos", icon: CreditCard },
+      { to: "/admin/email", label: "Configuração de e-mail", icon: Mail },
     ],
   },
-  { section: "Suporte", items: [{ to: "/ajuda", label: "Central de ajuda", icon: LifeBuoy }] },
 ];
 
 /** Itens do menu que a pessoa pode ver (mesma regra no menu lateral e no rodapé do celular). */
@@ -117,7 +115,7 @@ export function useNavModel() {
             ...g.items,
             ...(canPortal ? [{ to: "/portal-clientes", label: "Portal do cliente", icon: Globe }] : []),
             ...(org.isOrgAdmin && !org.activeOrg?.support ? [{ to: "/assinatura", label: "Assinatura", icon: CreditCard }] : []),
-            ...(isAdmin ? [{ to: "/admin/assinantes", label: "Central Administrativa", icon: Shield }] : []),
+            ...(isAdmin ? [{ to: "/admin", label: "Central Administrativa", icon: Shield }] : []),
           ],
         }
       : g,

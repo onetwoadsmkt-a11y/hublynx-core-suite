@@ -8,7 +8,7 @@ import { listSubscriberHub } from "@/lib/platform/subscribers.functions";
 import { createSubscriber } from "@/lib/subscriptions/subscriptions.functions";
 import type { NewSubscriberInput } from "@/lib/org/access-rules";
 import { NewSubscriberDialog } from "@/components/admin/NewSubscriberDialog";
-import { ModuleChips, StateBadge, STATE_LABEL, UsageBar, brl, mb, planLabel } from "@/components/admin/subscriber-ui";
+import { ModuleChips, StateBadge, UsageBar, brl, mb, planLabel } from "@/components/admin/subscriber-ui";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/_authenticated/admin/assinantes/")({
   head: () => ({
     meta: [
-      { title: "Assinantes — Central Administrativa" },
+      { title: "Assinaturas — Central Administrativa" },
       { name: "description", content: "Empresas assinantes do Core Suite: status, plano, usuários, módulos e consumo." },
     ],
   }),
@@ -57,7 +57,8 @@ function SubscribersPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const rows = data?.rows ?? [];
+  // a empresa da própria Hublynx não é cliente
+  const rows = (data?.rows ?? []).filter((r) => r.id !== "2d4ce02e-5e15-4b0d-8192-0ca9a63aff1f");
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
     return rows.filter(
@@ -76,7 +77,7 @@ function SubscribersPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Assinantes</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Assinaturas</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Cada empresa com o plano, a situação, os usuários, os módulos liberados e o consumo.
           </p>
@@ -187,11 +188,7 @@ function SubscribersPage() {
           </div>
         )}
       </Card>
-      <p className="text-xs text-muted-foreground">
-        Situações: {Object.values(STATE_LABEL).join(" · ")}. Inativar ou excluir a conta de login de um assinante fica em{" "}
-        <Link to="/admin/assinaturas" className="underline">Contas de acesso</Link>; papéis da plataforma em{" "}
-        <Link to="/admin/usuarios" className="underline">Usuários da plataforma</Link>.
-      </p>
+
     </div>
   );
 }

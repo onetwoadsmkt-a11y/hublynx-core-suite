@@ -5,6 +5,7 @@ import { computeBill, DEFAULT_TERMS, memberKind, type ContractTerms } from "./pr
 import { readAiPlan } from "@/lib/ai/core-ai.functions";
 import { DEFAULT_PACKAGES, orgLimits, type StoragePackage } from "@/lib/platform/storage-plans";
 import { todayBR } from "./plans";
+import { loadPriceTable } from "./price-table.server";
 
 /**
  * Administração › Assinatura (cliente): plano, mensalidade pela tabela, complementos,
@@ -76,7 +77,7 @@ export const getMyBilling = createServerFn({ method: "POST" })
       if (!m || m.role !== "org_admin") throw new Error("Só o administrador da empresa vê a assinatura.");
     }
 
-    const [{ data: org }, { data: subs }, terms, people, ai, usageRes, pkgRes, events, leads, projects, forms, pipelines, clients] =
+    const [{ data: org }, { data: subs }, terms, people, ai, usageRes, pkgRes, events, leads, projects, forms, pipelines, clients, prices] =
       await Promise.all([
         db.from("organizations").select("*").eq("id", orgId).single(),
         db.from("subscriptions").select("*").eq("organization_id", orgId).order("updated_at", { ascending: false }).limit(1),
@@ -91,6 +92,7 @@ export const getMyBilling = createServerFn({ method: "POST" })
         headCount(db, "forms", orgId),
         headCount(db, "pipelines", orgId),
         headCount(db, "clients", orgId),
+        loadPriceTable(db),
       ]);
     const sub = ((subs ?? []) as any[])[0] ?? null;
 
@@ -113,6 +115,7 @@ export const getMyBilling = createServerFn({ method: "POST" })
       terms: terms.configured ? terms : null,
       ai: aiPlan,
       today,
+      prices,
     });
 
     const pkgs: StoragePackage[] =
@@ -134,6 +137,7 @@ export const getMyBilling = createServerFn({ method: "POST" })
 
     const viaAsaas = !!sub?.asaas_subscription_id;
     return {
+      prices,
       today,
       org: { name: org?.name as string, status: (org?.status ?? "active") as string, trialEndsAt: (org?.trial_expires_at ?? null) as string | null },
       plan: {

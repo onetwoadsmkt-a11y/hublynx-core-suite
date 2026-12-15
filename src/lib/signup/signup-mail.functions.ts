@@ -25,3 +25,30 @@ export const testSignupMail = createServerFn({ method: "POST" })
     });
     return { sent: r.sent, attempts: r.attempts, secretConfigured: !!process.env["SIGNUP_SMTP_PASSWORD"] };
   });
+
+/** Central › Configuração de e-mail: onde está a senha da caixa contato@ (sem mostrar a senha). */
+export const getSignupMailStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+    const { data: pa } = await admin.from("platform_admins").select("user_id").eq("user_id", context.userId).maybeSingle();
+    if (!pa) throw new Error("Acesso restrito à administração da plataforma.");
+    const { data: accounts } = await admin
+      .from("mail_accounts")
+      .select("smtp_host, smtp_port, smtp_security, updated_at")
+      .eq("provider", "imap_smtp")
+      .ilike("email", "contato@coresuitecrm.com.br")
+      .order("updated_at", { ascending: false })
+      .limit(1);
+    const acc = ((accounts ?? []) as any[])[0] ?? null;
+    return {
+      from: "contato@coresuitecrm.com.br",
+      secret: {
+        configured: !!process.env["SIGNUP_SMTP_PASSWORD"],
+        host: process.env["SIGNUP_SMTP_HOST"] || "smtp.hostinger.com",
+        port: Number(process.env["SIGNUP_SMTP_PORT"] || 465),
+      },
+      mailbox: acc ? { host: acc.smtp_host as string, port: Number(acc.smtp_port), security: acc.smtp_security as string, updatedAt: acc.updated_at as string } : null,
+    };
+  });

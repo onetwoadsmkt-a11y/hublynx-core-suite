@@ -5,7 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeft, Database, ExternalLink, HardDrive, LifeBuoy, RefreshCw, Sparkles, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import {
-  getSubscriberDetail, measureSubscriberUsage, saveAiPlan, saveContractTerms, saveSubscriberPlan, type SubscriberDetail,
+  deleteSubscriberOrg, getSubscriberDetail, measureSubscriberUsage, saveAiPlan, saveContractTerms, setSubscriberActive, type SubscriberDetail,
 } from "@/lib/platform/subscribers.functions";
 import {
   addOrgMemberByEmail, saveOrganization, setOrganizationModule, setOrgMembership, setOrgStoragePackage, setUserModulePermission,
@@ -20,7 +20,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export const Route = createFileRoute("/_authenticated/admin/assinantes/$orgId")({
@@ -28,13 +27,7 @@ export const Route = createFileRoute("/_authenticated/admin/assinantes/$orgId")(
   component: SubscriberPage,
 });
 
-const TABS = [
-  { v: "empresa", label: "Empresa e status" },
-  { v: "usuarios", label: "Usuários" },
-  { v: "cobranca", label: "Cobrança" },
-  { v: "consumo", label: "Consumo" },
-  { v: "modulos", label: "Módulos e Core AI" },
-] as const;
+
 
 const ROLE_LABEL: Record<string, string> = { org_admin: "Administrador", user: "Usuário", guest: "Cliente (portal)" };
 const EVENT_LABEL: Record<string, string> = {
@@ -56,7 +49,6 @@ function SubscriberPage() {
     queryKey: ["subscriber-detail", orgId],
     queryFn: () => fn({ data: { orgId } }),
   });
-  const [tab, setTab] = useState<string>("empresa");
   const { setActiveOrganization } = useWorkspace();
   const navigate = useNavigate();
 
@@ -73,7 +65,7 @@ function SubscriberPage() {
   return (
     <div className="space-y-5">
       <Link to="/admin/assinantes" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="h-4 w-4" /> Assinantes
+        <ArrowLeft className="h-4 w-4" /> Assinaturas
       </Link>
 
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -110,18 +102,17 @@ function SubscriberPage() {
         />
       </div>
 
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="h-auto flex-wrap justify-start">
-          {TABS.map((t) => (
-            <TabsTrigger key={t.v} value={t.v}>{t.label}</TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value="empresa" className="mt-4"><CompanyTab d={d} /></TabsContent>
-        <TabsContent value="usuarios" className="mt-4"><UsersTab d={d} /></TabsContent>
-        <TabsContent value="cobranca" className="mt-4"><BillingTab d={d} /></TabsContent>
-        <TabsContent value="consumo" className="mt-4"><UsageTab d={d} /></TabsContent>
-        <TabsContent value="modulos" className="mt-4"><ModulesTab d={d} /></TabsContent>
-      </Tabs>
+      <StatusActions d={d} />
+      <SectionTitle n="1" title="Empresa e responsável" />
+      <CompanyTab d={d} />
+      <SectionTitle n="2" title="Plano e mensalidade" />
+      <BillingTab d={d} />
+      <SectionTitle n="3" title="Usuários desta conta" />
+      <UsersTab d={d} />
+      <SectionTitle n="4" title="Módulos ativos e Core AI" />
+      <ModulesTab d={d} />
+      <SectionTitle n="5" title="Consumo" />
+      <UsageTab d={d} />
     </div>
   );
 }
@@ -148,6 +139,69 @@ function Section({ title, desc, children, action }: { title: string; desc?: stri
         {action}
       </div>
       {children}
+    </Card>
+  );
+}
+
+function SectionTitle({ n, title }: { n: string; title: string }) {
+  return (
+    <h2 className="flex items-center gap-2 pt-4 text-lg font-semibold">
+      <span className="grid h-7 w-7 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{n}</span>
+      {title}
+    </h2>
+  );
+}
+
+function StatusActions({ d }: { d: SubscriberDetail }) {
+  const setActive = useServerFn(setSubscriberActive);
+  const del = useServerFn(deleteSubscriberOrg);
+  const refresh = useRefresh(d.org.id);
+  const navigate = useNavigate();
+  const [confirm, setConfirm] = useState("");
+  const [askDelete, setAskDelete] = useState(false);
+  const off = d.org.status === "suspended" || d.org.status === "cancelled";
+  const toggle = useMutation({
+    mutationFn: () => setActive({ data: { orgId: d.org.id, active: off } }),
+    onSuccess: () => { refresh(); toast.success(off ? "Conta ativada" : "Conta desativada"); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const remove = useMutation({
+    mutationFn: () => del({ data: { orgId: d.org.id, confirmName: confirm } }),
+    onSuccess: (r) => { toast.success(`Conta excluída${r.users ? ` (${r.users} login(s) removido(s))` : ""}`); void navigate({ to: "/admin/assinantes" }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  return (
+    <Card className="rounded-2xl p-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1 text-sm">
+          <p className="flex items-center gap-2 font-semibold">Status da conta <StateBadge state={d.state} /></p>
+          <p className="text-muted-foreground">
+            {off ? "Desativada: ninguém da empresa entra no Core. Os dados ficam guardados." : "Ativa: a equipe da empresa usa o Core normalmente."}
+            {d.org.status === "trial" ? ` Teste termina em ${dateBR(d.org.trial_expires_at)}.` : ""}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant={off ? "default" : "outline"} disabled={toggle.isPending} onClick={() => toggle.mutate()}>
+            {off ? "Ativar conta" : "Desativar conta"}
+          </Button>
+          <Button variant="ghost" className="text-destructive hover:text-destructive" disabled={!off} title={off ? "" : "Desative a conta antes de excluir"} onClick={() => setAskDelete((v) => !v)}>
+            Excluir conta
+          </Button>
+        </div>
+      </div>
+      {askDelete && off && (
+        <div className="mt-4 space-y-2 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm">
+          <p className="font-semibold text-destructive">Excluir de vez “{d.org.name}”?</p>
+          <p className="text-muted-foreground">Apaga todos os dados da empresa (leads, projetos, tarefas, arquivos registrados, assinatura) e os logins que só pertencem a ela. Não dá para desfazer.</p>
+          <Label className="text-xs">Digite o nome da empresa para confirmar</Label>
+          <div className="flex flex-wrap gap-2">
+            <Input value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={d.org.name} className="min-w-[220px] flex-1" />
+            <Button variant="destructive" disabled={remove.isPending || confirm.trim().toLowerCase() !== d.org.name.trim().toLowerCase()} onClick={() => remove.mutate()}>
+              {remove.isPending ? "Excluindo…" : "Excluir de vez"}
+            </Button>
+          </div>
+        </div>
+      )}
     </Card>
   );
 }
@@ -182,8 +236,8 @@ function CompanyTab({ d }: { d: SubscriberDetail }) {
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
 
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
-      <div className="lg:col-span-2">
+    <div>
+      <div>
         <Section title="Dados da empresa" desc="Cadastro usado na Central, nas cobranças e no contato.">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Razão social / nome"><Input value={f.name} onChange={set("name")} /></Field>
@@ -191,6 +245,9 @@ function CompanyTab({ d }: { d: SubscriberDetail }) {
             <Field label="Responsável"><Input value={f.responsible_name} onChange={set("responsible_name")} /></Field>
             <Field label="E-mail"><Input type="email" value={f.email} onChange={set("email")} /></Field>
             <Field label="Telefone / WhatsApp"><Input value={f.phone} onChange={set("phone")} /></Field>
+            <Field label="Login do responsável (administrador)">
+              <Input readOnly value={d.members.filter((m) => m.role === "org_admin").map((m) => m.email).filter(Boolean).join(", ") || "—"} />
+            </Field>
             <Field label="Usuários contratados">
               <Input type="number" min={1} value={f.contracted_users} onChange={(e) => setF({ ...f, contracted_users: Math.max(1, Number(e.target.value) || 1) })} />
             </Field>
@@ -200,23 +257,6 @@ function CompanyTab({ d }: { d: SubscriberDetail }) {
           </div>
         </Section>
       </div>
-      <Section title="Status do acesso" desc="Suspenso ou cancelado: ninguém da empresa entra no Core (os dados ficam guardados).">
-        <Select value={f.status} onValueChange={(v) => setF({ ...f, status: v as typeof f.status })}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="active">Ativo</SelectItem>
-            <SelectItem value="trial">Em teste</SelectItem>
-            <SelectItem value="suspended">Suspenso</SelectItem>
-            <SelectItem value="cancelled">Cancelado</SelectItem>
-          </SelectContent>
-        </Select>
-        <dl className="mt-4 space-y-2 text-sm">
-          <Row k="Situação comercial" v={<StateBadge state={d.state} />} />
-          {d.org.status === "trial" && <Row k="Teste termina" v={dateBR(d.org.trial_expires_at)} />}
-          <Row k="Criada em" v={dateBR(d.org.created_at)} />
-        </dl>
-        <Button className="mt-4 w-full" variant="secondary" disabled={m.isPending} onClick={() => m.mutate()}>Aplicar status</Button>
-      </Section>
     </div>
   );
 }
@@ -367,25 +407,13 @@ function UsersTab({ d }: { d: SubscriberDetail }) {
 // ---------------------------------------------------------------- cobrança
 
 function BillingTab({ d }: { d: SubscriberDetail }) {
-  const save = useServerFn(saveSubscriberPlan);
-  const refresh = useRefresh(d.org.id);
   const s = d.subscription;
-  const [plan, setPlan] = useState(s?.plan ?? "Plano Core");
-  const [price, setPrice] = useState(String(s?.price_monthly ?? 169.9));
-  const [status, setStatus] = useState<"ativo" | "trial" | "suspenso" | "cancelado">(
-    (["ativo", "trial", "suspenso", "cancelado"].includes(s?.status ?? "") ? s?.status : "ativo") as "ativo",
-  );
-  const m = useMutation({
-    mutationFn: () => save({ data: { orgId: d.org.id, plan, price_monthly: Number(price.replace(",", ".")) || 0, status } }),
-    onSuccess: () => { refresh(); toast.success("Assinatura atualizada"); },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <div className="space-y-4 lg:col-span-2">
         <BillSection d={d} />
-        <Section title="Assinatura" desc={s?.via_asaas ? "Cobrada pelo Asaas: plano e valor vêm do pagamento." : "Contrato direto (fora do Asaas)."}>
+        {s?.via_asaas && (
+        <Section title="Cobrança pelo Asaas" desc="Plano e valor vêm do pagamento.">
           <dl className="grid gap-2 text-sm sm:grid-cols-2">
             <Row k="Plano" v={planLabel(s?.plan) ?? "—"} />
             <Row k="Mensalidade" v={s?.price_monthly ? brl(s.price_monthly) : "—"} />
@@ -411,6 +439,8 @@ function BillingTab({ d }: { d: SubscriberDetail }) {
             </p>
           )}
         </Section>
+        )}
+        {d.billingEvents.length > 0 && (
         <Section title="Histórico de cobrança" desc="Eventos recebidos do Asaas (últimos 12).">
           {d.billingEvents.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nenhum evento de cobrança.</p>
@@ -425,28 +455,10 @@ function BillingTab({ d }: { d: SubscriberDetail }) {
             </ul>
           )}
         </Section>
+        )}
       </div>
       <div className="space-y-4">
       <TermsSection d={d} />
-      <Section title="Contrato direto" desc="Para quem não paga pelo Asaas: plano, valor e situação. A empresa acompanha a situação.">
-        <div className="space-y-3">
-          <Field label="Plano"><Input value={plan} onChange={(e) => setPlan(e.target.value)} /></Field>
-          <Field label="Mensalidade (R$)"><Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
-          <Field label="Situação">
-            <Select value={status} onValueChange={(v) => setStatus(v as typeof status)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ativo">Ativa</SelectItem>
-                <SelectItem value="trial">Em teste</SelectItem>
-                <SelectItem value="suspenso">Suspensa</SelectItem>
-                <SelectItem value="cancelado">Cancelada</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Button className="w-full" disabled={m.isPending || !plan.trim()} onClick={() => m.mutate()}>Salvar assinatura</Button>
-          <Link to="/admin/cobrancas" className="block text-center text-xs text-muted-foreground underline">Ver todas as cobranças</Link>
-        </div>
-      </Section>
       </div>
     </div>
   );
