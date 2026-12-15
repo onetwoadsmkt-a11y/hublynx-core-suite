@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { HublynxLogo } from "@/components/HublynxLogo";
+import coreLogo from "@/assets/core-suite-logo.svg?url";
+import coreLogoDark from "@/assets/core-suite-logo-dark.svg?url";
 import { toast } from "sonner";
 import { goAfterLogin } from "@/lib/auth-redirect";
 import { useServerFn } from "@tanstack/react-start";
@@ -132,21 +133,21 @@ function AuthPage() {
   }
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-2">
+    <div className="min-h-screen grid lg:grid-cols-2 bg-[#F8FAFC] bg-[url('/core-login-light.webp')] bg-cover bg-center lg:bg-none">
       {/* Left panel */}
       <div
-        className="hidden lg:flex flex-col justify-between p-12"
-        style={{ background: "linear-gradient(135deg,#071A3D 0%,#0a2557 60%,#00D084 180%)" }}
+        className="hidden lg:flex flex-col justify-between gap-10 p-12 bg-[#F8FAFC] bg-cover bg-center text-[#071A3D]"
+        style={{ backgroundImage: "linear-gradient(105deg,rgba(255,255,255,.56),transparent 85%),url('/core-login-light.webp')" }}
       >
-        <HublynxLogo onDark />
+        <img src={coreLogo} width={232} height={56} alt="Core Suite CRM" className="w-[232px] h-auto" />
 
-        <div className="text-white max-w-lg">
+        <div className="max-w-lg">
           <h1 className="font-display text-4xl font-semibold leading-tight">
             Venda, projeto e cliente
             <br />
-            <span className="text-[#00D084]">num só lugar.</span>
+            <span className="text-[#006B50]">num só lugar.</span>
           </h1>
-          <p className="mt-4 text-white/70 text-sm leading-relaxed">
+          <p className="mt-4 text-[#334155] text-sm leading-relaxed">
             Do primeiro contato à entrega: funil de vendas, agenda, projetos com etapas e
             responsáveis, e um portal para o seu cliente acompanhar tudo. Com a logo e as cores da sua empresa.
           </p>
@@ -155,25 +156,26 @@ function AuthPage() {
             {FEATURES.map((f) => (
               <div
                 key={f.tag}
-                className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 backdrop-blur-sm"
+                className="rounded-xl border border-[#071A3D]/10 bg-white/80 px-4 py-3 backdrop-blur-sm"
               >
-                <div className="text-[10px] font-semibold tracking-[0.14em] text-[#00D084]">
+                <div className="text-[10px] font-semibold tracking-[0.14em] text-[#006B50]">
                   {f.tag}
                 </div>
-                <div className="text-sm text-white mt-1">{f.label}</div>
+                <div className="text-sm text-[#071A3D] mt-1">{f.label}</div>
               </div>
             ))}
           </div>
         </div>
 
-        <p className="text-white/40 text-xs">© 2026 Core Suite · Hublynx</p>
+        <p className="text-[#475569] text-xs">© 2026 Core Suite · Hublynx</p>
       </div>
 
       {/* Right panel */}
-      <div className="flex items-center justify-center p-6 bg-background">
-        <div className="w-full max-w-md">
+      <div className="flex items-center justify-center p-5 lg:p-6 lg:bg-background">
+        <div className="w-full max-w-md max-lg:rounded-2xl max-lg:bg-background/95 max-lg:p-5 max-lg:shadow-lg">
           <div className="lg:hidden mb-6 flex justify-center">
-            <HublynxLogo />
+            <img src={coreLogo} alt="Core Suite CRM" className="logo-on-light h-11 w-auto max-w-full object-contain" />
+            <img src={coreLogoDark} alt="Core Suite CRM" className="logo-on-dark h-11 w-auto max-w-full object-contain" />
           </div>
 
           <Tabs value={tab} onValueChange={setTab}>
