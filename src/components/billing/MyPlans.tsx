@@ -43,7 +43,7 @@ export function MyPlans({ organizationId }: { organizationId: string }) {
         </p>
         <dl className="mt-3 space-y-1.5 text-sm">
           <Line k="Situação" v={trial ? `Em teste até ${dateBR(p.trialEndsAt)}` : STATUS[p.status ?? ""] ?? p.status ?? "—"} />
-          {!trial && p.price > 0 && <Line k="Valor" v={`${brl(p.price)}/mês${p.cycle === "YEARLY" ? " (anual)" : ""}`} />}
+          {!trial && p.price > 0 && <Line k="Valor" v={`${brl(p.price)}/mês${(p.cycle === "anual" || p.cycle === "YEARLY") ? " (anual)" : ""}`} />}
           {!trial && p.periodEnd && <Line k="Pago até" v={dateBR(p.periodEnd)} />}
           <Line k="Usuários" v={`${p.users}${p.contractedUsers ? ` de ${p.contractedUsers}` : ""}`} />
         </dl>

@@ -382,7 +382,7 @@ function BillingTab({ d }: { d: SubscriberDetail }) {
           <dl className="grid gap-2 text-sm sm:grid-cols-2">
             <Row k="Plano" v={planLabel(s?.plan) ?? "—"} />
             <Row k="Mensalidade" v={s?.price_monthly ? brl(s.price_monthly) : "—"} />
-            <Row k="Ciclo" v={s?.billing_cycle === "YEARLY" ? "Anual" : s?.billing_cycle === "MONTHLY" ? "Mensal" : "—"} />
+            <Row k="Ciclo" v={s?.billing_cycle === "anual" || s?.billing_cycle === "YEARLY" ? "Anual" : s?.billing_cycle === "mensal" || s?.billing_cycle === "MONTHLY" ? "Mensal" : "—"} />
             <Row k="Cobrança" v={s?.billing_status ?? (s?.via_asaas ? "—" : "manual")} />
             <Row k="Pago até" v={dateBR(s?.current_period_end)} />
             <Row k="Último pagamento" v={dateBR(s?.last_payment_at)} />

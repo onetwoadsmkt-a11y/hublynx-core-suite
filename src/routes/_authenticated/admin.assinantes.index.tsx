@@ -156,7 +156,7 @@ function SubscribersPage() {
                     <td className="px-3 py-3">
                       <p>{planLabel(r.plan) ?? "—"}</p>
                       <p className="text-xs text-muted-foreground">
-                        {r.price ? `${brl(r.price)}/mês${r.cycle === "YEARLY" ? " (anual)" : ""}` : "sem valor"}
+                        {r.price ? `${brl(r.price)}/mês${(r.cycle === "anual" || r.cycle === "YEARLY") ? " (anual)" : ""}` : "sem valor"}
                         {r.viaAsaas ? " · Asaas" : ""}
                       </p>
                     </td>
