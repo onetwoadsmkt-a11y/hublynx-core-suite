@@ -89,13 +89,17 @@ export async function sendSmtpMail(
       account.smtp_security === "ssl",
     );
   } catch (err) {
-    throw new Error(friendlyError(err, "smtp"));
+    throw new Error(`${friendlyError(err, "smtp")} (${String((err as Error)?.message ?? err).slice(0, 120)})`);
   }
   const lines = createLineReader(socket);
   class SmtpError extends Error {}
   const expect = async (cmd: string | null, ok: number[], msg: string) => {
     const r = await smtpCommand(socket, lines, cmd);
-    if (!ok.includes(r.code)) throw new SmtpError(msg);
+    if (!ok.includes(r.code)) {
+      // resposta do servidor junto (ex.: "535 5.7.8 authentication failed") para diagnosticar
+      const reply = r.text.split("\n").filter((l) => /^\d{3}/.test(l)).pop()?.trim().slice(0, 160);
+      throw new SmtpError(reply ? `${msg} (${reply})` : msg);
+    }
     return r;
   };
   try {
@@ -132,7 +136,7 @@ export async function sendSmtpMail(
     await socket.write("QUIT\r\n").catch(() => {});
   } catch (err) {
     if (err instanceof SmtpError) throw err;
-    throw new Error(friendlyError(err, "smtp"));
+    throw new Error(`${friendlyError(err, "smtp")} (${String((err as Error)?.message ?? err).slice(0, 120)})`);
   } finally {
     await socket.close().catch(() => {});
   }

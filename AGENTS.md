@@ -319,3 +319,8 @@
 - Avisos: `billingNotice` (pricing.ts) → `BillingBanner` (AppShell): até 7 dias antes, no dia, atrasada (dias até só consulta), primeira fatura pendente; quem não é admin só vê atraso. Só Asaas (contrato direto não tem aviso). `getMyOrgAccess` devolve `billing` e `readOnly`.
 - Plano vencido (atraso além de `GRACE_DAYS`): status `billing` mantém os módulos e liga `readOnly` → `AccessGate` mostra `PlanExpiredDialog` (uma vez por sessão) e liga `setReadOnlyMode`; o `MutationCache.onMutate` (router.tsx) recusa gravações fora de `/assinatura`. A trava é da tela (o banco não bloqueia gravações de empresa ativa). Teste grátis vencido continua com a tela inteira (`PlanExpiredScreen`).
 - Central: ficha › Cobrança mostra "Mensalidade pela tabela" e edita "Condições do contrato" (`saveContractTerms`); Módulos e Core AI escolhe o pacote e "Sem custo até"; a lista mostra a mensalidade pela tabela (`monthly`).
+
+## E-mail do cadastro mais resistente + teste na Central (15/12/2026)
+- `sendAsSignupMailbox` (landing.server.ts): envia só como contato@coresuitecrm.com.br; tenta o segredo `SIGNUP_SMTP_PASSWORD` e depois a caixa contato@ salva em Integrações → E-mail, cada um na porta configurada e, se o erro for de conexão/TLS, na alternativa (465 SSL ↔ 587 STARTTLS). Erro de senha/remetente não troca de porta. Devolve as tentativas (sem senha).
+- `sendSmtpMail` agora inclui a resposta do servidor no erro (ex.: "535 5.7.8 …") e o motivo técnico da falha de conexão.
+- Central › Visão geral: "E-mail do cadastro" (`SignupMailTest` → `testSignupMail`, só platform_admins) manda um teste pelo mesmo caminho e mostra cada tentativa.

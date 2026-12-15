@@ -209,43 +209,63 @@ E-mail: <strong>${esc(d.email)}</strong><br>Senha: a que você criou no cadastro
   return { subject, text, html };
 }
 
-/**
- * 3) envia o e-mail de verificação SOMENTE como "Core Suite CRM" <contato@coresuitecrm.com.br>,
- * pelo SMTP da Hostinger. A senha vem do segredo SIGNUP_SMTP_PASSWORD ou da caixa
- * contato@coresuitecrm.com.br salva no Core (Integrações → E-mail IMAP/SMTP). Sem nenhuma das
- * duas, não manda por outra caixa: o cadastro é desfeito e a pessoa tenta de novo.
- */
-export async function sendVerification(admin: Admin, d: LandingInput, link: string, origin: string) {
-  const mail = verificationMail(d, link, origin);
-  const out = { to: d.email, toName: d.nome, subject: mail.subject, text: mail.text, html: mail.html };
-  const { sendSmtpMail } = await import("@/server/mailSend.server");
+export type MailAttempt = { via: string; host: string; port: number; security: string; ok: boolean; error?: string };
 
-  // 1) segredo do servidor (SIGNUP_SMTP_PASSWORD)
+/**
+ * Envia SOMENTE como "Core Suite CRM" <contato@coresuitecrm.com.br>, pelo SMTP da Hostinger.
+ * Ordem: segredo SIGNUP_SMTP_PASSWORD (porta configurada; se falhar na conexão, tenta a outra:
+ * 465 SSL ↔ 587 STARTTLS) e depois a caixa contato@ salva no Core (Integrações → E-mail
+ * IMAP/SMTP), também com a porta alternativa. Nunca usa outra caixa. Devolve cada tentativa
+ * (sem senha) para diagnóstico na Central.
+ */
+export async function sendAsSignupMailbox(
+  admin: Admin,
+  out: { to: string; toName?: string | null; subject: string; text: string; html: string },
+) {
+  const { sendSmtpMail } = await import("@/server/mailSend.server");
+  const attempts: MailAttempt[] = [];
+  type Cfg = { email: string; smtp_host: string; smtp_port: number; smtp_security: "ssl" | "starttls"; smtp_username: string; smtp_auth: boolean };
+  const alt = (c: Cfg): Cfg | null =>
+    c.smtp_port === 465 ? { ...c, smtp_port: 587, smtp_security: "starttls" } : c.smtp_port === 587 ? { ...c, smtp_port: 465, smtp_security: "ssl" } : null;
+  // erro de senha/remetente não melhora trocando a porta; conexão/TLS sim
+  const portIssue = (msg: string) => !/autenticar|usuário e senha|remetente|destinatário|535|550|553|554/i.test(msg);
+
+  const tryCfg = async (via: string, cfg: Cfg, pass: string) => {
+    for (const c of [cfg, alt(cfg)].filter(Boolean) as Cfg[]) {
+      try {
+        await sendSmtpMail(c as never, pass, { ...out, replyTo: SIGNUP_FROM }, SIGNUP_FROM_NAME);
+        attempts.push({ via, host: c.smtp_host, port: c.smtp_port, security: c.smtp_security, ok: true });
+        return true;
+      } catch (e) {
+        const msg = (e as Error).message;
+        attempts.push({ via, host: c.smtp_host, port: c.smtp_port, security: c.smtp_security, ok: false, error: msg });
+        console.error(`signup mail: ${via} ${c.smtp_host}:${c.smtp_port} failed`, msg);
+        if (!portIssue(msg)) return false;
+      }
+    }
+    return false;
+  };
+
+  // 1) segredo do servidor
   const pass = process.env["SIGNUP_SMTP_PASSWORD"];
   if (pass) {
-    try {
-      const user = process.env["SIGNUP_SMTP_USER"] || SIGNUP_FROM;
-      await sendSmtpMail(
-        {
-          email: user,
-          smtp_host: process.env["SIGNUP_SMTP_HOST"] || "smtp.hostinger.com",
-          smtp_port: Number(process.env["SIGNUP_SMTP_PORT"] || 465),
-          smtp_security: (process.env["SIGNUP_SMTP_SECURITY"] as "ssl" | "starttls" | undefined) || "ssl",
-          smtp_username: user,
-          smtp_auth: true,
-        } as never,
-        pass,
-        { ...out, replyTo: user },
-        SIGNUP_FROM_NAME,
-      );
-      return { sent: true as const, from: user };
-    } catch (e) {
-      console.error("landing signup: SMTP (segredo) failed", (e as Error).message);
-    }
+    const user = process.env["SIGNUP_SMTP_USER"] || SIGNUP_FROM;
+    const port = Number(process.env["SIGNUP_SMTP_PORT"] || 465);
+    const sec = (process.env["SIGNUP_SMTP_SECURITY"] as "ssl" | "starttls" | undefined) || (port === 587 ? "starttls" : "ssl");
+    const ok = await tryCfg("segredo SIGNUP_SMTP_PASSWORD", {
+      email: SIGNUP_FROM,
+      smtp_host: process.env["SIGNUP_SMTP_HOST"] || "smtp.hostinger.com",
+      smtp_port: port,
+      smtp_security: sec,
+      smtp_username: user,
+      smtp_auth: true,
+    }, pass);
+    if (ok) return { sent: true as const, from: SIGNUP_FROM, attempts };
+  } else {
+    attempts.push({ via: "segredo SIGNUP_SMTP_PASSWORD", host: "-", port: 0, security: "-", ok: false, error: "Segredo não configurado no servidor." });
   }
 
-  // 2) a mesma caixa contato@coresuitecrm.com.br salva no Core
-  //    (Configurações → Integrações → E-mail IMAP/SMTP, por qualquer pessoa da Hublynx)
+  // 2) caixa contato@ salva no Core
   try {
     const { data: accounts } = await admin
       .from("mail_accounts")
@@ -254,23 +274,37 @@ export async function sendVerification(admin: Admin, d: LandingInput, link: stri
       .ilike("email", SIGNUP_FROM)
       .order("updated_at", { ascending: false })
       .limit(3);
+    if (!accounts?.length)
+      attempts.push({ via: "caixa salva no Core", host: "-", port: 0, security: "-", ok: false, error: "Nenhuma caixa contato@coresuitecrm.com.br em Integrações → E-mail." });
     const { getAccountPassword } = await import("@/server/mailAccounts.server");
     for (const acc of (accounts ?? []) as any[]) {
       const pw = await getAccountPassword(acc.id as string);
-      if (!pw) continue;
-      try {
-        await sendSmtpMail(acc, pw, { ...out, replyTo: acc.email }, SIGNUP_FROM_NAME);
-        return { sent: true as const, from: acc.email as string };
-      } catch (e) {
-        console.error("landing signup: SMTP (caixa salva) failed", (e as Error).message);
+      if (!pw) {
+        attempts.push({ via: "caixa salva no Core", host: acc.smtp_host, port: acc.smtp_port, security: acc.smtp_security, ok: false, error: "Senha da caixa indisponível." });
+        continue;
       }
+      const ok = await tryCfg("caixa salva no Core", {
+        email: SIGNUP_FROM,
+        smtp_host: acc.smtp_host,
+        smtp_port: Number(acc.smtp_port),
+        smtp_security: acc.smtp_security === "starttls" ? "starttls" : "ssl",
+        smtp_username: acc.smtp_username || SIGNUP_FROM,
+        smtp_auth: acc.smtp_auth !== false,
+      }, pw);
+      if (ok) return { sent: true as const, from: SIGNUP_FROM, attempts };
     }
   } catch (e) {
-    console.error("landing signup: mailbox lookup failed", (e as Error).message);
+    attempts.push({ via: "caixa salva no Core", host: "-", port: 0, security: "-", ok: false, error: (e as Error).message });
   }
 
-  console.error("landing signup: nenhuma forma de enviar como contato@coresuitecrm.com.br");
-  return { sent: false as const, from: null };
+  console.error("signup mail: nenhuma forma de enviar como contato@coresuitecrm.com.br");
+  return { sent: false as const, from: null, attempts };
+}
+
+/** 3) e-mail de verificação do cadastro (só como contato@coresuitecrm.com.br). */
+export async function sendVerification(admin: Admin, d: LandingInput, link: string, origin: string) {
+  const mail = verificationMail(d, link, origin);
+  return sendAsSignupMailbox(admin, { to: d.email, toName: d.nome, subject: mail.subject, text: mail.text, html: mail.html });
 }
 
 /** 4) lead no CRM da Hublynx (pipeline principal, primeira etapa) + automações da etapa. */

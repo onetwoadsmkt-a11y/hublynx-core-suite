@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Building2, Users, Wallet, HardDrive, FileSignature } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { SignupMailTest } from "@/components/admin/SignupMailTest";
 import { getPlatformOverview } from "@/lib/platform/platform.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
@@ -59,6 +60,8 @@ function AdminOverview() {
           </Card>
         ))}
       </div>
+
+      <SignupMailTest />
 
       <Card className="rounded-2xl p-4">
         <p className="text-sm font-medium">Módulos contratados</p>
