@@ -41,6 +41,7 @@ import type { Lead, LeadEvent, LeadNote, PipelineStage } from "./types";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { useCoreAI } from "@/hooks/useCoreAI";
 import { reserveCoreAi, refundCoreAi } from "@/lib/ai/core-ai.functions";
+import { coreAiErrorMessage } from "@/lib/ai/ai-error";
 import { invalidatePendingQueries } from "@/hooks/usePendingItems";
 import { LeadTaskActions, LeadTaskNotes } from "./LeadTaskActions";
 import { RescheduleInput } from "@/components/tasks/RescheduleInput";
@@ -148,7 +149,7 @@ export function LeadDrawer({
       const { data, error } = await supabase.functions.invoke("analyze-lead", { body: { lead_id: id } });
       if (error || typeof data?.analysis !== "string") {
         if (ticket.id) await refundAiFn({ data: { id: ticket.id } }).catch(() => {});
-        throw new Error(error ? "Não foi possível gerar a análise. Verifique a sessão e a configuração do Gemini." : "Resposta inválida do Gemini.");
+        throw new Error(error ? await coreAiErrorMessage(error) : "Resposta inválida do Gemini.");
       }
       return { id, analysis: data.analysis };
     },

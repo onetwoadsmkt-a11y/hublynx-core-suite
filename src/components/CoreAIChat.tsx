@@ -2,6 +2,7 @@ import "@/components/core-ai.css";
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { Sparkles, X, Send } from "lucide-react";
+import { coreAiErrorMessage } from "@/lib/ai/ai-error";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { useCoreAI } from "@/hooks/useCoreAI";
@@ -122,11 +123,12 @@ function Chat({ org }: { org: string }) {
           question: question.trim().slice(0, 1000),
         },
       });
-      if (error || !data?.analysis) throw new Error();
+      if (error) throw new Error(await coreAiErrorMessage(error));
+      if (!data?.analysis) throw new Error("Resposta inválida do Gemini.");
       setAnswer(data.analysis);
-    } catch {
+    } catch (e) {
       if (ticket) await refundFn({ data: { id: ticket } }).catch(() => {});
-      setError("Não foi possível analisar este lead. Tente novamente.");
+      setError(e instanceof Error && e.message ? e.message : "Não foi possível analisar este lead. Tente novamente.");
     } finally {
       setBusy(false);
     }
