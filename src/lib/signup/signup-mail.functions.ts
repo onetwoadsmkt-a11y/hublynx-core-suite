@@ -42,8 +42,11 @@ export const getSignupMailStatus = createServerFn({ method: "GET" })
       .order("updated_at", { ascending: false })
       .limit(1);
     const acc = ((accounts ?? []) as any[])[0] ?? null;
+    const { vaultSmtpPassword } = await import("./landing.server");
+    const inVault = !!(await vaultSmtpPassword(admin));
     return {
       from: "contato@coresuitecrm.com.br",
+      vault: inVault,
       secret: {
         configured: !!process.env["SIGNUP_SMTP_PASSWORD"],
         host: process.env["SIGNUP_SMTP_HOST"] || "smtp.hostinger.com",

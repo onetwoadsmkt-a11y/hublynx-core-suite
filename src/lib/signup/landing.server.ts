@@ -246,13 +246,15 @@ export async function sendAsSignupMailbox(
     return false;
   };
 
-  // 1) segredo do servidor
-  const pass = process.env["SIGNUP_SMTP_PASSWORD"];
+  // 1) senha do servidor: segredo SIGNUP_SMTP_PASSWORD ou o Vault do Supabase (migração 45)
+  const vault = process.env["SIGNUP_SMTP_PASSWORD"] ? null : await vaultSmtpPassword(admin);
+  const pass = process.env["SIGNUP_SMTP_PASSWORD"] || vault;
+  const via = process.env["SIGNUP_SMTP_PASSWORD"] ? "segredo SIGNUP_SMTP_PASSWORD" : "senha no Vault do Supabase";
   if (pass) {
     const user = process.env["SIGNUP_SMTP_USER"] || SIGNUP_FROM;
     const port = Number(process.env["SIGNUP_SMTP_PORT"] || 465);
     const sec = (process.env["SIGNUP_SMTP_SECURITY"] as "ssl" | "starttls" | undefined) || (port === 587 ? "starttls" : "ssl");
-    const ok = await tryCfg("segredo SIGNUP_SMTP_PASSWORD", {
+    const ok = await tryCfg(via, {
       email: SIGNUP_FROM,
       smtp_host: process.env["SIGNUP_SMTP_HOST"] || "smtp.hostinger.com",
       smtp_port: port,
@@ -262,7 +264,7 @@ export async function sendAsSignupMailbox(
     }, pass);
     if (ok) return { sent: true as const, from: SIGNUP_FROM, attempts };
   } else {
-    attempts.push({ via: "segredo SIGNUP_SMTP_PASSWORD", host: "-", port: 0, security: "-", ok: false, error: "Segredo não configurado no servidor." });
+    attempts.push({ via: "senha no Vault do Supabase", host: "-", port: 0, security: "-", ok: false, error: "Senha não cadastrada no Vault (migração 45, passo 2)." });
   }
 
   // 2) caixa contato@ salva no Core
@@ -299,6 +301,17 @@ export async function sendAsSignupMailbox(
 
   console.error("signup mail: nenhuma forma de enviar como contato@coresuitecrm.com.br");
   return { sent: false as const, from: null, attempts };
+}
+
+/** Senha da caixa contato@ guardada no Vault do Supabase (função da migração 45; só service_role). */
+export async function vaultSmtpPassword(admin: Admin): Promise<string | null> {
+  try {
+    const { data, error } = await (admin as any).rpc("signup_smtp_password");
+    if (error || typeof data !== "string" || !data) return null;
+    return data;
+  } catch {
+    return null;
+  }
 }
 
 /** 3) e-mail de verificação do cadastro (só como contato@coresuitecrm.com.br). */

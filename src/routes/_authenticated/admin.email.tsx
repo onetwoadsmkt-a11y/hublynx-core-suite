@@ -35,7 +35,12 @@ function EmailPage() {
         ) : isError || !data ? (
           <p className="mt-4 text-sm text-destructive">{(error as Error)?.message ?? "Não foi possível verificar."}</p>
         ) : (
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <Status
+              ok={data.vault}
+              title="Senha no Vault do Supabase"
+              text={data.vault ? "Cadastrada (criptografada no Supabase)" : "Não cadastrada"}
+            />
             <Status
               ok={data.secret.configured}
               title="Senha no servidor (segredo)"
@@ -48,7 +53,7 @@ function EmailPage() {
             />
           </div>
         )}
-        {data && !data.secret.configured && !data.mailbox && (
+        {data && !data.vault && !data.secret.configured && !data.mailbox && (
           <p className="mt-3 rounded-lg bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
             Sem senha nenhuma o cadastro da landing não envia o e-mail. Configure uma das duas formas abaixo.
           </p>
@@ -61,8 +66,9 @@ function EmailPage() {
         <h2 className="font-semibold">Como configurar a senha</h2>
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-muted-foreground">
           <li>
-            <strong className="text-foreground">Segredo no servidor (recomendado):</strong> no Lovable, abra o projeto Core Suite › Cloud › Secrets e crie
-            {" "}<code className="rounded bg-muted px-1">SIGNUP_SMTP_PASSWORD</code> com a senha da caixa contato@coresuitecrm.com.br da Hostinger. Depois faça Publish › Update.
+            <strong className="text-foreground">Vault do Supabase (recomendado):</strong> no Supabase, abra SQL Editor, rode a migração 45 e depois, numa consulta nova,
+            {" "}<code className="rounded bg-muted px-1">select vault.create_secret(&#39;SENHA&#39;, &#39;signup_smtp_password&#39;, &#39;Senha da caixa contato@&#39;);</code>{" "}
+            trocando SENHA pela senha da caixa contato@coresuitecrm.com.br da Hostinger. Não precisa publicar de novo.
           </li>
           <li>
             <strong className="text-foreground">Ou a caixa no Core:</strong> em modo suporte na empresa Hublynx, Configurações › Integrações › E-mail (IMAP/SMTP), conecte contato@coresuitecrm.com.br com smtp.hostinger.com, porta 465 SSL.
