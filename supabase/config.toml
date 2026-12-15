@@ -1,1 +1,8 @@
-project_id = "cpprfbkzqcybczbeqzxo"
+project_id = "gyxzrnoxzaraossrqyuc"
+
+# O webhook valida asaas-access-token. O checkout valida o JWT via auth.getUser.
+[functions.asaas-webhook]
+verify_jwt = false
+
+[functions.asaas-checkout]
+verify_jwt = false

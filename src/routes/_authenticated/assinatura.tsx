@@ -35,7 +35,8 @@ function SubscriptionPage() {
   const [method,setMethod]=useState<"PIX"|"BOLETO">("PIX");
   const [cycle, setCycle] = useState<BillingCycle>("anual");
   const [form, setForm] = useState({ name: "", document: "", email: "", phone: "" });
-  const [invoice, setInvoice] = useState<string | null>(null);
+  const [startedOrg, setStartedOrg] = useState<string | null>(null);
+  const invoice = !!orgId && startedOrg === orgId;
 
   const q = useQuery({
     queryKey: ["billing-status", orgId],
@@ -44,7 +45,7 @@ function SubscriptionPage() {
     // Depois de abrir a fatura, confere a cada 10 s se o pagamento já entrou.
     refetchInterval: (query) => {
       const s = query.state.data?.subscription?.billingStatus;
-      return (invoice || s==="pendente" || s==="atrasado") && s !== "ativo" ? 10_000 : false;
+      return (s==="pendente" || s==="atrasado") && s !== "ativo" ? 10_000 : false;
     },
   });
   const st = q.data;
@@ -61,14 +62,13 @@ function SubscriptionPage() {
 
   const paidNow = !!invoice && st?.subscription?.billingStatus === "ativo";
   useEffect(() => {
-    if (paidNow) toast.success("Pagamento confirmado! Sua assinatura do Core está ativa.");
-  }, [paidNow]);
+    if (paidNow) toast.success(st?.environment==="sandbox" ? "Pagamento simulado. O acesso real permanece inalterado." : "Pagamento confirmado! Sua assinatura do Core está ativa.");
+  }, [paidNow, st?.environment]);
 
   const start = useMutation({
     mutationFn: () => startFn({ data: { organizationId: orgId!, cycle, method, ...form, phone: form.phone || undefined } }),
-    onSuccess: (r) => {
-      if (r.already) toast.success("Sua assinatura já está ativa.");
-      if (r.invoiceUrl) setInvoice(r.invoiceUrl);
+    onSuccess: () => {
+      setStartedOrg(orgId!);
       q.refetch();
       payment.refetch();
     },
@@ -87,7 +87,7 @@ function SubscriptionPage() {
   const trial = st.org?.status === "trial" && billing !== "ativo";
   const left = daysLeft(st.org?.trialExpiresAt);
   const docOk = !!validDocument(form.document);
-  const canSubmit = st.isAdmin && st.configured && form.name.trim().length >= 3 && docOk && /\S+@\S+\.\S+/.test(form.email);
+  const canSubmit = st.isAdmin && st.enabled && form.name.trim().length >= 3 && docOk && /\S+@\S+\.\S+/.test(form.email);
 
 
   return (
@@ -102,7 +102,8 @@ function SubscriptionPage() {
 
       {st.isAdmin && (billing==="pendente"||billing==="atrasado") && <div className="rounded-2xl border p-5 space-y-3"><h2 className="text-lg font-bold">Checkout Core Suite</h2>{payment.isFetching?<p>Consultando pagamento…</p>:payment.isError?<p>Não foi possível consultar a cobrança. Tente novamente.</p>:payment.data?<><p className="text-2xl font-bold">{brl(payment.data.value)}</p><p>Vencimento: {fmtDate(payment.data.dueDate)}</p>{payment.data.pix?<><img alt="QR Code Pix" className="w-48 h-48 bg-white p-2" src={"data:image/png;base64,"+payment.data.pix.encodedImage}/><Input readOnly value={payment.data.pix.payload}/><Button onClick={()=>navigator.clipboard.writeText(payment.data!.pix!.payload).then(()=>toast.success("Pix copiado")).catch(()=>toast.error("Não foi possível copiar"))}>Copiar Pix</Button></>:payment.data.boleto?<><Input readOnly value={payment.data.boleto.identificationField}/><Button onClick={()=>navigator.clipboard.writeText(payment.data!.boleto!.identificationField).then(()=>toast.success("Linha digitável copiada")).catch(()=>toast.error("Não foi possível copiar"))}>Copiar linha digitável</Button></>:<p>Cobrança antiga sem método compatível. Contate o suporte.</p>}</>:<p>Nenhuma cobrança disponível no momento.</p>}<Button variant="outline" onClick={()=>{payment.refetch();q.refetch();}}>Atualizar pagamento</Button><p className="text-xs text-muted-foreground">Pagamento processado pelo Asaas. A confirmação é automática.</p></div>}
 
-      {billing !== "ativo" && (
+      {st.environment === "sandbox" && <p role="status" className="rounded-md bg-amber-50 p-3 text-amber-900">Simulação no Sandbox. Use apenas dados de teste. Pagamentos simulados não liberam acesso real.</p>}
+      {billing !== "ativo" && billing !== "pendente" && billing !== "atrasado" && (
         <>
           {/* Planos */}
           <div className="grid gap-4 md:grid-cols-2">
@@ -159,9 +160,9 @@ function SubscriptionPage() {
               <p className="font-semibold">Dados para a cobrança</p>
               {!st.isAdmin ? (
                 <p className="mt-3 text-sm text-muted-foreground">Só o administrador da empresa pode contratar. Peça a ele para abrir esta página.</p>
-              ) : !st.configured ? (
+              ) : !st.enabled ? (
                 <p className="mt-3 text-sm text-muted-foreground">
-                  {st.migrationMissing ? "A cobrança ainda não foi ligada no banco do Core." : "A cobrança ainda não foi configurada."} Fale com o suporte pelo{" "}
+                  {st.configured ? "A contratação ainda não foi liberada." : "A cobrança ainda não foi configurada."} Fale com o suporte pelo{" "}
                   <a className="font-semibold text-primary underline" href={WHATSAPP} target="_blank" rel="noreferrer">WhatsApp</a>.
                 </p>
               ) : (
@@ -199,9 +200,7 @@ function SubscriptionPage() {
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <QrCode className="h-3.5 w-3.5" /> Pagamento seguro pelo Asaas: Pix ou boleto.
                   </p>
-                  {st.environment === "sandbox" && (
-                    <p className="rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800">Ambiente de teste do Asaas: nenhuma cobrança é real.</p>
-                  )}
+
                 </form>
               )}
             </div>
