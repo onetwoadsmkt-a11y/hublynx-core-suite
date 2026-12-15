@@ -1,3 +1,4 @@
+import "@/components/core-ai.css";
 import { ChangePasswordDialog } from "@/components/security/ChangePasswordDialog";
 import { type ReactNode, useState, useEffect } from "react";
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
@@ -186,7 +187,7 @@ function SidebarNav({ onNavigate, collapsed = false }: { onNavigate?: () => void
                 aria-label="Core AI"
                 aria-current={coreActive ? "page" : undefined}
                 className={`flex items-center justify-center transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 ${
-                  collapsed ? "h-10 rounded-lg bg-[#00594D]" : "rounded-xl"
+                  collapsed ? "core-ai-wave h-10 rounded-lg" : "rounded-xl"
                 } ${coreActive ? "ring-2 ring-emerald-400 ring-offset-1" : ""}`}
               >
                 {collapsed ? (

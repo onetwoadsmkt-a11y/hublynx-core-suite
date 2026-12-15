@@ -1,3 +1,4 @@
+import "@/components/core-ai.css";
 import { createFileRoute, Link, Outlet } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { useRouterState } from "@tanstack/react-router";
@@ -31,20 +32,20 @@ function ConfigLayout() {
   );
   return (
     <div className="flex min-h-screen flex-col">
-      <nav className="border-b bg-card px-6">
-        <div className="mx-auto flex max-w-6xl gap-1">
+      <nav className="border-b bg-card px-1 sm:px-4">
+        <div className="mx-auto flex max-w-7xl flex-wrap gap-1">
           {tabs.map((t) => (
             <Link
               key={t.to}
               onClick={() => setCoreAI(false)}
               to={t.to}
               activeOptions={{ exact: true }}
-              className="border-b-2 border-transparent px-4 py-3 text-sm text-muted-foreground transition-colors hover:text-foreground [&.active]:border-primary [&.active]:text-foreground"
+              className="border-b-2 border-transparent px-2 py-2 sm:px-4 sm:py-3 text-sm text-muted-foreground transition-colors hover:text-foreground [&.active]:border-primary [&.active]:text-foreground"
             >
               {t.label}
             </Link>
           ))}
-          {activeOrganizationId === "bb176c8f-59db-4d67-89ba-9ef29767ae29" && <button onClick={()=>setCoreAI(true)} className={"border-b-2 px-4 py-3 text-sm font-semibold "+(coreAI?"border-[#00D084] text-[#071A3D]":"border-transparent text-muted-foreground")}>Core AI</button>}
+          {activeOrganizationId === "bb176c8f-59db-4d67-89ba-9ef29767ae29" && <button onClick={()=>setCoreAI(true)} className={"border-b-2 px-2 py-2 sm:px-4 sm:py-3 text-sm font-semibold "+(coreAI?"border-[#00D084] text-emerald-800 dark:text-emerald-300":"border-transparent text-muted-foreground")}>Core AI</button>}
         </div>
       </nav>
       {coreAI && activeOrganizationId === "bb176c8f-59db-4d67-89ba-9ef29767ae29" ? <CoreAIKnowledge key={activeOrganizationId}/> : <Outlet />}

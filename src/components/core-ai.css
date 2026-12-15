@@ -1,0 +1,29 @@
+.core-ai-wave {
+  background-color: #00443d;
+  background-image:
+    radial-gradient(ellipse at 0 0, #10d99655, transparent 48%),
+    linear-gradient(100deg,#00443d 30%,#00443de6 45%,#00443d18 85%),
+    url('/core-ai-waves.webp');
+  background-position: right center;
+  background-size: 100% 100%, 100% 100%, 65% 100%;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 0 1px #54ffca52, inset 0 1px 3px #66ffd648, 0 5px 16px #003d341a;
+  color: white;
+}
+button.core-ai-wave, a.core-ai-wave {
+  background-size: 100% 100%, 100% 100%, 62% 100%;
+  background-image:
+    radial-gradient(ellipse at top left,#15d99680, transparent 55%),
+    linear-gradient(95deg,#003f38 36%,#003f38da 66%,#003f3844),
+    url('/core-ai-waves.webp');
+  transition: filter .2s ease;
+}
+.core-ai-wave:is(button,a):hover { filter: brightness(1.14); }
+.core-ai-wave:focus-visible { outline: 2px solid #10b981; outline-offset: 3px; }
+@media (max-width: 767px) {
+  .core-ai-wave.core-ai-hero {
+    background-size: 100% 100%, 100% 100%, 100% 78px;
+    background-position: right bottom;
+    padding-bottom: 82px;
+  }
+}

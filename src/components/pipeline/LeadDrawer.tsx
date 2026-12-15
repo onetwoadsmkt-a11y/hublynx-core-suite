@@ -1,3 +1,4 @@
+import "@/components/core-ai.css";
 import { LeadJourneyButton } from "@/components/pipeline/LeadJourneyButton";
 import { DuplicateBadge } from "@/components/pipeline/DuplicateLeadDialog";
 import { ReopenWonLeadDialog } from "@/components/pipeline/ReopenWonLeadDialog";
@@ -11,7 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   Activity, ArrowRightLeft, Building2, CalendarClock, CalendarDays, CheckCircle2, Download, FileUp,
-  AlertTriangle, Mail, MapPin, MessageSquare, Paperclip, Pencil, Phone, Plus, Tag, Trash2, X, Zap,
+  AlertTriangle, Mail, MapPin, MessageSquare, Paperclip, Pencil, Phone, Plus, Tag, Trash2, X, Sparkles, Zap,
   ExternalLink,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -501,8 +502,8 @@ export function LeadDrawer({
                   />
                   <DuplicateBadge lead={lead as never} /><LeadJourneyButton key={lead.id} leadId={lead.id}/>
                   {activeOrganizationId === "bb176c8f-59db-4d67-89ba-9ef29767ae29" && (
-                    <Button size="sm" variant="secondary" className="bg-[#00D084] text-[#071A3D] font-semibold shadow-sm hover:bg-[#00B875] hover:text-[#071A3D] focus-visible:ring-[#00D084]" onClick={() => { aiAnalysis.reset(); setAiLeadId(lead.id); }}>
-                      <Zap className="mr-1 h-4 w-4" /> Analisar com Core AI
+                    <Button size="sm" variant="secondary" className="core-ai-wave rounded-xl pr-8 font-semibold text-white hover:text-white" onClick={() => { aiAnalysis.reset(); setAiLeadId(lead.id); }}>
+                      <Sparkles className="h-4 w-4 text-[#35F5B0]" /> Analisar com Core AI
                     </Button>
                   )}
                   {(
@@ -1021,20 +1022,20 @@ export function LeadDrawer({
 
             <Dialog open={aiLeadId === lead.id} onOpenChange={(v) => { if (!v) setAiLeadId(null); }}>
               <DialogContent className="w-[calc(100%-24px)] max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl border-[#DCE6EF] bg-[#F6F8FB] p-0 text-[#071A3D] shadow-2xl [&>button]:text-white">
-                <div className="rounded-t-2xl bg-gradient-to-br from-[#071A3D] to-[#07564F] px-6 py-6 pr-12 text-white">
-                  <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-[#35F5B0]"><Zap className="h-5 w-5"/> Core AI</div>
+                <div className="rounded-t-2xl core-ai-wave px-6 py-6 pr-12 text-white">
+                  <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-[#35F5B0]"><Sparkles className="h-5 w-5"/> Core AI</div>
                   <DialogTitle className="text-xl font-bold text-white sm:text-2xl">Análise de qualificação</DialogTitle>
-                  <p className="mt-2 text-sm text-white/80">Inteligência comercial assistida pelo Gemini. Seu Lead Scoring permanece intacto.</p>
+                  <p className="mt-2 max-w-[26rem] text-sm text-white drop-shadow-md">Inteligência comercial assistida pelo Gemini. Seu Lead Scoring permanece intacto.</p>
                 </div>
                 <div className="space-y-4 px-4 pb-5 sm:px-6">
                   <div className="rounded-xl border border-[#DCE6EF] bg-white p-4 shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-[#071A3D]">Lead Scoring atual</p><LeadQualificationBadge classification={lead.lead_classification} score={leadScore}/></div>
                     <p className="mt-2 text-sm text-[#52617A]">Aderência ao ICP, capacidade financeira, intenção de compra e próxima ação comercial.</p>
                   </div>
-                  <Button className="w-full rounded-xl bg-[#00D084] py-5 font-semibold text-[#071A3D] shadow-sm hover:bg-[#00B875] hover:text-[#071A3D]" disabled={aiAnalysis.isPending} onClick={()=>aiAnalysis.mutate(lead.id)}><Zap className="mr-2 h-4 w-4"/>{aiAnalysis.isPending?"Analisando com Core AI...":aiAnalysis.data?.id===lead.id?"Gerar nova análise":"Gerar análise"}</Button>
+                  <Button className="core-ai-wave w-full rounded-xl py-5 font-semibold text-white hover:text-white" disabled={aiAnalysis.isPending} onClick={()=>aiAnalysis.mutate(lead.id)}><Sparkles className="h-4 w-4 text-[#35F5B0]"/>{aiAnalysis.isPending?"Analisando com Core AI...":aiAnalysis.data?.id===lead.id?"Gerar nova análise":"Gerar análise"}</Button>
                   {aiAnalysis.isError && aiAnalysis.variables===lead.id && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{aiAnalysis.error.message}</p>}
                   {aiAnalysis.data?.id===lead.id && <section className="space-y-3" aria-label="Resultado da análise">
-                    <h3 className="flex items-center gap-2 text-base font-bold"><Zap className="h-4 w-4 text-[#008F65]"/> Diagnóstico Core AI</h3>
+                    <h3 className="flex items-center gap-2 text-base font-bold"><Sparkles className="h-4 w-4 text-[#008F65]"/> Diagnóstico Core AI</h3>
                     {String(aiAnalysis.data.analysis).split(/(?=\*\*[^*\n]+:\*\*)/).filter(part=>part.trim()).map((part,index)=>{
                       const match=part.trim().match(/^\*\*([^*\n]+):\*\*\s*([\s\S]*)$/);
                       const title=match?.[1]??"Análise complementar";
