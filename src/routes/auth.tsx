@@ -98,8 +98,27 @@ function AuthPage() {
     if (error) {
       if (/not confirmed/i.test(error.message))
         return toast.error(
-          "Confirme seu e-mail pelo link que enviamos (de contato@coresuitecrm.com.br). Não chegou? Veja o spam ou cadastre-se de novo em coresuitecrm.com.br com o mesmo e-mail para receber outro.",
-          { duration: 10000 },
+          "Seu e-mail ainda não foi confirmado. Abra o link que enviamos (de contato@coresuitecrm.com.br) ou peça um novo.",
+          {
+            duration: 15000,
+            action: {
+              label: "Reenviar link",
+              onClick: async () => {
+                const { error: rErr } = await supabase.auth.resend({
+                  type: "signup",
+                  email,
+                  options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+                });
+                if (rErr)
+                  toast.error(
+                    /seconds|rate/i.test(rErr.message)
+                      ? "Aguarde um minuto e peça de novo."
+                      : "Não foi possível reenviar agora. Fale com a gente no WhatsApp (12) 98261-8659.",
+                  );
+                else toast.success(`Enviamos um novo link para ${email}. Veja também o spam.`);
+              },
+            },
+          },
         );
       if (/invalid login credentials/i.test(error.message)) return toast.error("E-mail ou senha incorretos.");
       if (/banned/i.test(error.message))
