@@ -27,3 +27,29 @@ button.core-ai-wave, a.core-ai-wave {
     padding-bottom: 82px;
   }
 }
+
+.core-chat {
+  bottom: 24px; right: 24px;
+  width: min(440px,calc(100vw - 32px));
+  height: min(700px,calc(100dvh - 48px));
+  color-scheme: light;
+}
+.core-chat-large { width: min(760px,calc(100vw - 48px)); height: calc(100dvh - 48px); }
+.core-chat header button {
+  padding: 8px;
+  border-radius: 50%;
+  background: #002e2a99;
+}
+.core-chat button:not(:disabled) { cursor: pointer; }
+.core-chat button:focus-visible { outline: 2px solid #10b981; outline-offset: 1px; }
+@media(max-width:639px){
+ .core-chat { bottom: 0; right: 0; width: 100vw; height: 100dvh; border-radius: 0; padding-bottom: env(safe-area-inset-bottom); }
+ .core-chat header { padding-top: max(12px,env(safe-area-inset-top)); }
+}
+@media(max-height:500px){
+ .core-chat { height: 100dvh; bottom: 0; }
+ .core-chat header { padding-block: 3px; }
+ .core-chat header p,.core-chat form p,.core-chat label { display: none; }
+ .core-chat textarea { height: 34px; }
+ .core-chat form { padding: 4px; }
+}
