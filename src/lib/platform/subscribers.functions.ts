@@ -4,6 +4,9 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { DEFAULT_PACKAGES, orgLimits, type StoragePackage } from "@/lib/platform/storage-plans";
 import { CORE_MODULES } from "@/lib/org/modules-map";
 import { monthStartBR, DEFAULT_AI_QUOTA } from "@/lib/ai/core-ai-plan";
+import { computeBill, memberKind } from "@/lib/billing/pricing";
+import { todayBR } from "@/lib/billing/plans";
+import { countMembers, readTerms } from "@/lib/billing/my-billing.functions";
 
 /**
  * Central de Assinaturas (por empresa): lista e ficha do assinante com usuários, status,
@@ -84,6 +87,9 @@ export type SubscriberRow = {
   storageLimitMb: number;
   aiUsed: number;
   aiQuota: number | null;
+  /** mensalidade pela tabela (contrato + usuários + Core AI) */
+  monthly: number;
+  contract: boolean;
   trialEndsAt: string | null;
   createdAt: string | null;
 };
@@ -92,19 +98,23 @@ export const listSubscriberHub = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<{ rows: SubscriberRow[]; aiReady: boolean }> => {
     const db = await adminDb(context.supabase, context.userId);
-    const [orgs, mods, orgMods, members, subs, usage, pkgs, aiPlans, aiUsage] = await Promise.all([
+    const [orgs, mods, orgMods, members, subs, usage, pkgs, aiPlans, aiUsage, perms, termsRes] = await Promise.all([
       readAll<any>(() => db.from("organizations").select("*").order("name")),
       readAll<any>(() => db.from("modules").select("id, code").order("id")),
       readAll<any>(() => db.from("organization_modules").select("organization_id, module_id, enabled").order("id")),
-      readAll<any>(() => db.from("organization_members").select("organization_id, status, role").order("id")),
+      readAll<any>(() => db.from("organization_members").select("organization_id, user_id, status, role").order("id")),
       readAll<any>(() => db.from("subscriptions").select("*").not("organization_id", "is", null).order("id")),
       readAll<any>(() =>
         db.from("organization_usage").select("organization_id, storage_mb, database_mb, measured_at").order("measured_at", { ascending: false }),
       ),
       packages(db),
-      db.from("org_ai_plans").select("organization_id, monthly_quota, active"),
+      db.from("org_ai_plans").select("*"),
       readAll<any>(() => db.from("ai_usage").select("organization_id, units").gte("created_at", monthStartBR()).order("id")),
+      readAll<any>(() => db.from("user_module_permissions").select("organization_id, user_id, module_id, can_access").order("id")),
+      db.from("org_contract_terms").select("*"),
     ]);
+    const termsByOrg = new Map<string, any>(((termsRes.error ? [] : termsRes.data) ?? []).map((t: any) => [t.organization_id, t]));
+    const today = todayBR();
     const aiReady = !missing(aiPlans.error);
     const codeById = new Map<string, string>(mods.map((m) => [m.id, m.code]));
     const latest = new Map<string, any>();
@@ -123,7 +133,26 @@ export const listSubscriberHub = createServerFn({ method: "GET" })
         .map((m) => codeById.get(m.module_id))
         .filter((c): c is string => !!c && (CORE_MODULES as readonly string[]).includes(c));
       const plan = planByOrg.get(o.id);
+      const people = { full: 0, project: 0, portal: 0 };
+      for (const m of members) {
+        if (m.organization_id !== o.id || m.status !== "active") continue;
+        const ms = perms.filter((p) => p.organization_id === o.id && p.user_id === m.user_id && p.can_access).map((p) => codeById.get(p.module_id) ?? "");
+        const k = memberKind({ role: m.role ?? "user", modules: ms });
+        if (k === "completo") people.full++;
+        else if (k === "projeto") people.project++;
+        else people.portal++;
+      }
+      const t = termsByOrg.get(o.id);
+      const bill = computeBill({
+        ...people,
+        cycle: sub?.billing_cycle === "anual" || sub?.billing_cycle === "YEARLY" ? "anual" : "mensal",
+        terms: t ? { fixedPrice: t.fixed_price === null ? null : Number(t.fixed_price), includedUsers: t.included_users, userCap: Number(t.user_cap ?? 10), autoRenew: t.auto_renew !== false } : null,
+        ai: modules.includes("core_ai") ? { quota: Number(plan?.monthly_quota ?? DEFAULT_AI_QUOTA), price: plan ? Number(plan.price_monthly) : 0, active: plan ? !!plan.active : true, freeUntil: plan?.free_until ?? null } : null,
+        today,
+      });
       return {
+        monthly: bill.total,
+        contract: !!t,
         id: o.id,
         name: o.name,
         responsible: o.responsible_name ?? null,
@@ -166,7 +195,7 @@ export const getSubscriberDetail = createServerFn({ method: "GET" })
       db.from("subscriptions").select("*").eq("organization_id", id).order("updated_at", { ascending: false }).limit(1),
       db.from("organization_usage").select("users_count, storage_mb, database_mb, measured_at").eq("organization_id", id).order("measured_at", { ascending: false }).limit(1),
       packages(db),
-      db.from("org_ai_plans").select("monthly_quota, price_monthly, active, updated_at").eq("organization_id", id).maybeSingle(),
+      db.from("org_ai_plans").select("*").eq("organization_id", id).maybeSingle(),
       readAll<any>(() =>
         db.from("ai_usage").select("user_id, feature, units, created_at")
           .eq("organization_id", id)
@@ -198,7 +227,22 @@ export const getSubscriberDetail = createServerFn({ method: "GET" })
       return (u?.user_metadata?.full_name as string | undefined) || u?.email || "—";
     };
 
+    const [terms, people] = await Promise.all([readTerms(db, id), countMembers(db, id)]);
+    const aiOn = enabled.has("core_ai");
+    const bill = computeBill({
+      full: people.full,
+      project: people.project,
+      portal: people.portal,
+      cycle: sub?.billing_cycle === "anual" || sub?.billing_cycle === "YEARLY" ? "anual" : "mensal",
+      terms: terms.configured ? terms : null,
+      ai: aiOn ? { quota: Number(planRes.data?.monthly_quota ?? DEFAULT_AI_QUOTA), price: planRes.data ? Number(planRes.data.price_monthly) : 0, active: planRes.data ? !!planRes.data.active : true, freeUntil: (planRes.data?.free_until ?? null) as string | null } : null,
+      today: todayBR(),
+    });
+
     return {
+      terms: { configured: terms.configured, fixedPrice: terms.fixedPrice, includedUsers: terms.includedUsers, userCap: terms.userCap, autoRenew: terms.autoRenew, notes: terms.notes },
+      people: { full: people.full, project: people.project, portal: people.portal },
+      bill,
       org: {
         id: org.id as string,
         name: org.name as string,
@@ -240,6 +284,7 @@ export const getSubscriberDetail = createServerFn({ method: "GET" })
           status: m.status as string,
           last_sign_in_at: (u?.last_sign_in_at ?? null) as string | null,
           banned: !!u?.banned_until && Date.parse(u.banned_until) > Date.now(),
+          kind: people.kindOf.get(m.user_id) ?? null,
           modules: perms
             .filter((p) => p.user_id === m.user_id && p.can_access)
             .map((p) => codeById.get(p.module_id))
@@ -265,6 +310,7 @@ export const getSubscriberDetail = createServerFn({ method: "GET" })
         quota: Number(planRes.data?.monthly_quota ?? DEFAULT_AI_QUOTA),
         price: Number(planRes.data?.price_monthly ?? 0),
         active: planRes.data ? !!planRes.data.active : true,
+        freeUntil: (planRes.data?.free_until ?? null) as string | null,
         used: aiMonth.reduce((a, r) => a + Number(r.units ?? 1), 0),
         history: [...byMonth.entries()].reverse().map(([month, units]) => ({ month, units })),
         byUser: [...byUser.entries()].map(([uid, units]) => ({ name: uid ? nameOf(uid) : "—", units })).sort((a, b) => b.units - a.units),
@@ -282,21 +328,58 @@ export const saveAiPlan = createServerFn({ method: "POST" })
       monthly_quota: z.number().int().min(0).max(1_000_000),
       price_monthly: z.number().min(0).max(1_000_000),
       active: z.boolean(),
+      free_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
     const db = await adminDb(context.supabase, context.userId);
-    const { error } = await db.from("org_ai_plans").upsert(
+    const row: Record<string, unknown> = {
+      organization_id: data.orgId,
+      monthly_quota: data.monthly_quota,
+      price_monthly: data.price_monthly,
+      active: data.active,
+      updated_at: new Date().toISOString(),
+    };
+    if (data.free_until !== undefined) row.free_until = data.free_until;
+    const { error } = await db.from("org_ai_plans").upsert(row, { onConflict: "organization_id" });
+    if (error) throw new Error(missing(error) ? "Rode a migração 42 para salvar o plano Core AI." : error.message);
+    return { ok: true as const };
+  });
+
+/** Condições do contrato: mensalidade fixa, usuários incluídos, teto e renovação automática (migração 43). */
+export const saveContractTerms = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({
+      orgId: uuid,
+      fixed_price: z.number().min(0).max(1_000_000).nullable(),
+      included_users: z.number().int().min(0).max(5000).nullable(),
+      user_cap: z.number().int().min(0).max(5000),
+      auto_renew: z.boolean(),
+      notes: z.string().max(500).nullable(),
+      clear: z.boolean().default(false),
+    }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await adminDb(context.supabase, context.userId);
+    if (data.clear) {
+      const { error } = await db.from("org_contract_terms").delete().eq("organization_id", data.orgId);
+      if (error) throw new Error(missing(error) ? "Rode a migração 43 para salvar condições de contrato." : error.message);
+      return { ok: true as const };
+    }
+    const { error } = await db.from("org_contract_terms").upsert(
       {
         organization_id: data.orgId,
-        monthly_quota: data.monthly_quota,
-        price_monthly: data.price_monthly,
-        active: data.active,
+        fixed_price: data.fixed_price,
+        included_users: data.included_users,
+        user_cap: data.user_cap,
+        auto_renew: data.auto_renew,
+        notes: data.notes,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "organization_id" },
     );
-    if (error) throw new Error(missing(error) ? "Rode a migração 42 para salvar o plano Core AI." : error.message);
+    if (error) throw new Error(missing(error) ? "Rode a migração 43 para salvar condições de contrato." : error.message);
     return { ok: true as const };
   });
 

@@ -16,6 +16,10 @@ export type OrgSummary = {
   modules: string[];
   /** Administrador da plataforma acessando uma empresa da qual não é membro (modo suporte). */
   support?: boolean;
+  /** Pagamento atrasado além da tolerância: o Core fica só para consulta. */
+  readOnly?: boolean;
+  /** Cobrança do Asaas (faixa de aviso de vencimento). */
+  billing?: { viaAsaas: boolean; status: string | null; periodEnd: string | null; lastDue: string | null } | null;
   /** White label: logo da empresa (URL pública) e cor da marca (#RRGGBB). */
   logoUrl: string | null;
   brandColor: string | null;
@@ -142,10 +146,16 @@ export const getMyOrgAccess = createServerFn({ method: "GET" })
     // período pago bloqueia o acesso (status "billing"); sem a migração, nada muda.
     const billingByOrg = new Map<string, BillingState>();
     try {
-      const { data: subs, error: subErr } = await reader
+      let res = await reader
         .from("subscriptions")
-        .select("organization_id, billing_status, current_period_end, asaas_subscription_id")
+        .select("organization_id, billing_status, current_period_end, asaas_subscription_id, billing_last_due")
         .in("organization_id", orgIds);
+      if (res.error)
+        res = await reader
+          .from("subscriptions")
+          .select("organization_id, billing_status, current_period_end, asaas_subscription_id")
+          .in("organization_id", orgIds);
+      const { data: subs, error: subErr } = res;
       if (!subErr) for (const s of (subs ?? []) as any[]) billingByOrg.set(s.organization_id, s);
     } catch {
       /* sem as colunas de cobrança */
@@ -177,7 +187,18 @@ export const getMyOrgAccess = createServerFn({ method: "GET" })
         status: status ?? "active",
         trialExpiresAt: o.trial_expires_at ?? null,
         role,
-        modules: withLegacyModules(effectiveModules(status, enabled, role, allowed), catalog, o.id),
+        // pagamento atrasado além da tolerância: só consulta (vê tudo, não grava)
+        modules: withLegacyModules(effectiveModules(status === "billing" ? "active" : status, enabled, role, allowed), catalog, o.id),
+        readOnly: status === "billing",
+        billing: ((b) =>
+          b
+            ? {
+                viaAsaas: !!b.asaas_subscription_id,
+                status: b.billing_status ?? null,
+                periodEnd: b.current_period_end ?? null,
+                lastDue: (b as any).billing_last_due ?? null,
+              }
+            : null)(billingByOrg.get(o.id)),
         logoUrl: o.logo_url ?? null,
         brandColor: o.brand_color ?? null,
         darkStyle: ((v) => (v === "preto" || v === "cards" ? v : "marca"))(darkStyle.get(o.id)),

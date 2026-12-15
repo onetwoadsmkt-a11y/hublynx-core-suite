@@ -68,7 +68,7 @@ function SubscribersPage() {
   }, [rows, q, filter]);
 
   const active = rows.filter((r) => r.state === "ativo");
-  const mrr = active.reduce((a, r) => a + r.price, 0);
+  const mrr = active.reduce((a, r) => a + r.monthly, 0);
   const aiTotal = rows.reduce((a, r) => a + r.aiUsed, 0);
   const counts = Object.fromEntries(FILTERS.map((f) => [f.key, rows.filter((r) => matches(r.state, f.key)).length]));
 
@@ -156,8 +156,8 @@ function SubscribersPage() {
                     <td className="px-3 py-3">
                       <p>{planLabel(r.plan) ?? "—"}</p>
                       <p className="text-xs text-muted-foreground">
-                        {r.price ? `${brl(r.price)}/mês${(r.cycle === "anual" || r.cycle === "YEARLY") ? " (anual)" : ""}` : "sem valor"}
-                        {r.viaAsaas ? " · Asaas" : ""}
+                        {`${brl(r.monthly)}/mês`}
+                        {r.contract ? " · contrato" : r.viaAsaas ? " · Asaas" : ""}
                       </p>
                     </td>
                     <td className="px-3 py-3 tabular-nums">

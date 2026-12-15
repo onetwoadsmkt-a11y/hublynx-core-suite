@@ -1,5 +1,6 @@
 import { MutationCache, QueryClient, onlineManager } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { READ_ONLY_MESSAGE, readOnlyBlocked } from "@/lib/billing/read-only";
 import { createRouter } from "@tanstack/react-router";
 import { routeTree } from "./routeTree.gen";
 
@@ -37,6 +38,10 @@ export const getRouter = () => {
   const queryClient = new QueryClient({
     // Nenhuma gravação falha em silêncio: se a tela não tratou o erro, mostra o aviso.
     mutationCache: new MutationCache({
+      // plano vencido (só consulta): nenhuma gravação sai daqui, a não ser o pagamento
+      onMutate: () => {
+        if (readOnlyBlocked()) throw new Error(READ_ONLY_MESSAGE);
+      },
       onError: (error, _vars, _ctx, mutation) => {
         if (mutation.options.onError) return;
         const msg = error instanceof Error ? error.message : String(error ?? "");

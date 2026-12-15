@@ -46,6 +46,9 @@ export type OrganizationOption = {
   logoDarkUrl?: string | null;
   /** Administrador da plataforma atendendo esta empresa (não é membro dela). */
   support: boolean;
+  /** Pagamento atrasado além da tolerância: só consulta. */
+  readOnly: boolean;
+  billing: OrgSummary["billing"];
 };
 
 type WorkspaceContextValue = {
@@ -125,6 +128,8 @@ export function WorkspaceProvider({ children, userId }: { children: ReactNode; u
         darkText: o.darkText === "marca" ? "marca" : "branco",
         logoDarkUrl: o.logoDarkUrl ?? null,
         support: !!o.support,
+        readOnly: !!o.readOnly,
+        billing: o.billing ?? null,
       })),
     [data],
   );

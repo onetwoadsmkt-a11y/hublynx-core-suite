@@ -64,7 +64,11 @@ export function UsageBar({ used, limit, className }: { used: number; limit: numb
 export const mb = (v: number) => (v >= 1024 ? `${(v / 1024).toFixed(1).replace(".", ",")} GB` : `${v.toFixed(v < 10 ? 1 : 0).replace(".", ",")} MB`);
 export const brl = (v: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v ?? 0);
 export const dateBR = (v: string | null | undefined) =>
-  v ? new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" }).format(new Date(v)) : "—";
+  !v
+    ? "—"
+    : /^\d{4}-\d{2}-\d{2}$/.test(v)
+      ? v.split("-").reverse().join("/") // data pura: sem fuso (senão vira o dia anterior)
+      : new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" }).format(new Date(v));
 export const dateTimeBR = (v: string | null | undefined) =>
   v ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(v)) : "—";
 

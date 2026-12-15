@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useWorkspace } from "@/hooks/useWorkspace";
-import { MyPlans } from "@/components/billing/MyPlans";
+import { BillingHub } from "@/components/billing/BillingHub";
 import { getBillingStatus, startSubscription, getTransparentPayment } from "@/lib/billing/billing.functions";
 import { PLANS, PLAN_FEATURES, brl, validDocument, type BillingCycle } from "@/lib/billing/plans";
 
@@ -45,15 +45,10 @@ function SubscriptionPage() {
     return (
       <p className="p-6 text-sm">Selecione sua empresa fora do modo de suporte para consultar a assinatura.</p>
     );
-  return (
-    <>
-      <MyPlans organizationId={org.id} />
-      <Checkout key={org.id} id={org.id} />
-    </>
-  );
+  return <BillingHub key={org.id} organizationId={org.id} checkout={(embedded) => <Checkout id={org.id} embedded={embedded} />} />;
 }
 
-function Checkout({ id }: { id: string }) {
+function Checkout({ id, embedded = false }: { id: string; embedded?: boolean }) {
   const statusFn = useServerFn(getBillingStatus),
     startFn = useServerFn(startSubscription),
     paymentFn = useServerFn(getTransparentPayment);
@@ -163,8 +158,8 @@ function Checkout({ id }: { id: string }) {
                 ? "Preparando a cobrança"
                 : "Consulte o suporte";
   return (
-    <main className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6 sm:px-6 md:py-9">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+    <main className={embedded ? "w-full space-y-5" : "mx-auto w-full max-w-5xl space-y-5 px-4 py-6 sm:px-6 md:py-9"}>
+      {!embedded && <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="mb-1 truncate text-sm text-muted-foreground">{st.org.name}</p>
           <h1 className="font-display text-2xl font-semibold tracking-tight">Assinatura e cobranças</h1>
@@ -177,7 +172,7 @@ function Checkout({ id }: { id: string }) {
           <RefreshCw size={15} className={q.isFetching || payment.isFetching ? "animate-spin" : ""} />
           Atualizar
         </button>
-      </header>
+      </header>}
       {sandbox && (
         <p role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
           Sandbox · Use apenas dados de teste. Esta simulação não gera cobrança real nem altera o acesso da

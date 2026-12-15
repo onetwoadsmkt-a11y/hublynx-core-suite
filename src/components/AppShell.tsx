@@ -33,6 +33,8 @@ import { ValuesLockToggle } from "@/components/security/ValuesLockToggle";
 import { useAccess } from "@/hooks/useAccess";
 import { capabilityForPath } from "@/lib/subscriptions/capabilities";
 import { useOrgAccess } from "@/hooks/useOrgAccess";
+import { billingNotice } from "@/lib/billing/pricing";
+import { GRACE_DAYS, todayBR } from "@/lib/billing/plans";
 import { isProjectOnlyAccess, orgModuleForPath } from "@/lib/org/modules-map";
 import { useMyTasks } from "@/hooks/useMyTasks";
 import { runTaskNotificationsNow } from "@/lib/tasks/my-tasks.functions";
@@ -501,6 +503,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <SupportBanner />
         <TrialBanner />
+        <BillingBanner />
         <main className="app-main flex-1 overflow-y-auto">
           <div key={valuesUnlocked ? "unlocked" : "locked"} className="p-4 lg:p-8 max-w-[1600px] mx-auto w-full">
             {children}
@@ -521,6 +524,38 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 /** Empresa em teste grátis: dias que faltam + atalho para assinar (só administrador da empresa). */
+/** Faixa de vencimento da cobrança (Asaas): antes, no dia, atrasada e só consulta. */
+function BillingBanner() {
+  const { activeOrganization } = useWorkspace();
+  const org = useOrgAccess();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  if (!activeOrganization || activeOrganization.support || pathname.startsWith("/assinatura")) return null;
+  const n = billingNotice(activeOrganization.billing ? { ...activeOrganization.billing, graceDays: GRACE_DAYS } : null, todayBR(), org.isOrgAdmin);
+  const ro = activeOrganization.readOnly;
+  if (!n && !ro) return null;
+  const tone = ro || n?.tone === "danger"
+    ? "border-rose-300 bg-rose-50 text-rose-950 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-100"
+    : n?.tone === "warn"
+      ? "border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-100"
+      : "border-sky-300 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-100";
+  return (
+    <div role="status" className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-sm lg:px-6 ${tone}`}>
+      <span>
+        {ro ? (
+          <><strong>Core só para consulta.</strong> {org.isOrgAdmin ? "Pague a fatura em aberto para voltar a gravar." : "Avise o administrador da empresa."}</>
+        ) : (
+          <><strong>{n!.title}</strong> {n!.text}</>
+        )}
+      </span>
+      {org.isOrgAdmin && (
+        <Link to="/assinatura" className="rounded-md bg-foreground px-3 py-1 text-xs font-bold text-background hover:opacity-90">
+          Pagar agora
+        </Link>
+      )}
+    </div>
+  );
+}
+
 function TrialBanner() {
   const { activeOrganization } = useWorkspace();
   const org = useOrgAccess();

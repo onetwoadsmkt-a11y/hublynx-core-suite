@@ -5,11 +5,12 @@ import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeft, Database, ExternalLink, HardDrive, LifeBuoy, RefreshCw, Sparkles, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import {
-  getSubscriberDetail, measureSubscriberUsage, saveAiPlan, saveSubscriberPlan, type SubscriberDetail,
+  getSubscriberDetail, measureSubscriberUsage, saveAiPlan, saveContractTerms, saveSubscriberPlan, type SubscriberDetail,
 } from "@/lib/platform/subscribers.functions";
 import {
   addOrgMemberByEmail, saveOrganization, setOrganizationModule, setOrgMembership, setOrgStoragePackage, setUserModulePermission,
 } from "@/lib/platform/platform.functions";
+import { AI_PACKAGES } from "@/lib/billing/pricing";
 import { ORG_MODULE_HINTS, ORG_MODULE_LABELS, type CoreModuleCode } from "@/lib/org/modules-map";
 import { aiLevel, aiPercent, monthLabelBR } from "@/lib/ai/core-ai-plan";
 import { useWorkspace } from "@/hooks/useWorkspace";
@@ -98,7 +99,7 @@ function SubscriberPage() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi label="Mensalidade" value={d.subscription?.price_monthly ? brl(d.subscription.price_monthly) : "—"} sub={d.subscription?.via_asaas ? "pelo Asaas" : "contrato direto"} />
+        <Kpi label="Mensalidade (tabela)" value={brl(d.bill.total)} sub={d.terms.configured ? "condições do contrato" : d.subscription?.via_asaas ? "pelo Asaas" : "contrato direto"} />
         <Kpi label="Usuários" value={`${d.members.filter((m) => m.status === "active" && m.role !== "guest").length}${d.org.contracted_users ? ` / ${d.org.contracted_users}` : ""}`} sub="ativos / contratados" />
         <Kpi label="Banco de dados" value={mb(d.usage.database_mb)} sub={`de ${mb(d.usage.database_limit_mb)}`} bar={[d.usage.database_mb, d.usage.database_limit_mb]} />
         <Kpi
@@ -279,6 +280,11 @@ function UsersTab({ d }: { d: SubscriberDetail }) {
                       <p className="font-medium">{m.name}</p>
                       <p className="text-xs text-muted-foreground">{m.email}</p>
                       {m.banned && <p className="text-xs text-rose-600">Login bloqueado</p>}
+                      {m.kind && m.status === "active" && (
+                        <span className="mt-1 inline-block rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          {m.kind === "completo" ? "Usuário completo" : m.kind === "projeto" ? "Usuário de projeto" : "Portal · grátis"}
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-3">
                       <Select
@@ -378,6 +384,7 @@ function BillingTab({ d }: { d: SubscriberDetail }) {
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <div className="space-y-4 lg:col-span-2">
+        <BillSection d={d} />
         <Section title="Assinatura" desc={s?.via_asaas ? "Cobrada pelo Asaas: plano e valor vêm do pagamento." : "Contrato direto (fora do Asaas)."}>
           <dl className="grid gap-2 text-sm sm:grid-cols-2">
             <Row k="Plano" v={planLabel(s?.plan) ?? "—"} />
@@ -398,7 +405,7 @@ function BillingTab({ d }: { d: SubscriberDetail }) {
               }
             />
           </dl>
-          {d.ai.configured && d.ai.price > 0 && (
+          {d.ai.configured && d.ai.price > 0 && !(d.ai.freeUntil && new Date().toISOString().slice(0, 10) <= d.ai.freeUntil) && (
             <p className="mt-3 rounded-lg bg-muted/50 p-3 text-sm">
               + Plano Core AI: <strong>{brl(d.ai.price)}/mês</strong> ({d.ai.quota} análises/mês)
             </p>
@@ -419,6 +426,8 @@ function BillingTab({ d }: { d: SubscriberDetail }) {
           )}
         </Section>
       </div>
+      <div className="space-y-4">
+      <TermsSection d={d} />
       <Section title="Contrato direto" desc="Para quem não paga pelo Asaas: plano, valor e situação. A empresa acompanha a situação.">
         <div className="space-y-3">
           <Field label="Plano"><Input value={plan} onChange={(e) => setPlan(e.target.value)} /></Field>
@@ -438,7 +447,70 @@ function BillingTab({ d }: { d: SubscriberDetail }) {
           <Link to="/admin/cobrancas" className="block text-center text-xs text-muted-foreground underline">Ver todas as cobranças</Link>
         </div>
       </Section>
+      </div>
     </div>
+  );
+}
+
+function BillSection({ d }: { d: SubscriberDetail }) {
+  return (
+    <Section title="Mensalidade pela tabela" desc={`${d.people.full} completo(s) · ${d.people.project} de projeto · ${d.people.portal} no portal`}>
+      <ul className="divide-y text-sm">
+        {d.bill.lines.map((l) => (
+          <li key={l.key} className="flex items-start justify-between gap-3 py-2.5">
+            <div>
+              <p className="font-medium">{l.label}</p>
+              <p className="text-xs text-muted-foreground">{l.detail}</p>
+            </div>
+            <span className="shrink-0 tabular-nums">{l.free && l.amount === 0 && l.key !== "base" ? "Sem custo" : brl(l.amount)}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-2 flex justify-between border-t pt-3 font-semibold">
+        <span>Total por mês</span>
+        <span className="tabular-nums">{brl(d.bill.total)}</span>
+      </div>
+      {d.bill.capped > 0 && <p className="mt-2 text-xs text-muted-foreground">{d.bill.capped} usuário(s) acima do teto, sem custo.</p>}
+    </Section>
+  );
+}
+
+function TermsSection({ d }: { d: SubscriberDetail }) {
+  const save = useServerFn(saveContractTerms);
+  const refresh = useRefresh(d.org.id);
+  const t = d.terms;
+  const [fixed, setFixed] = useState(t.fixedPrice === null ? "" : String(t.fixedPrice));
+  const [incl, setIncl] = useState(t.includedUsers === null ? "" : String(t.includedUsers));
+  const [cap, setCap] = useState(String(t.userCap));
+  const [renew, setRenew] = useState(t.autoRenew);
+  const [notes, setNotes] = useState(t.notes ?? "");
+  const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(",", ".")));
+  const run = (clear: boolean) =>
+    save({
+      data: {
+        orgId: d.org.id,
+        fixed_price: num(fixed),
+        included_users: num(incl) === null ? null : Math.round(num(incl) as number),
+        user_cap: Math.max(0, Math.round(num(cap) ?? 10)),
+        auto_renew: renew,
+        notes: notes.trim() || null,
+        clear,
+      },
+    })
+      .then(() => { refresh(); toast.success(clear ? "Volta à tabela padrão" : "Condições salvas"); })
+      .catch((e: Error) => toast.error(e.message));
+  return (
+    <Section title="Condições do contrato" desc={t.configured ? "Valem no lugar da tabela padrão." : "Sem condições: vale a tabela padrão."}>
+      <div className="space-y-3">
+        <Field label="Mensalidade fixa (R$) — vazio = Plano Core"><Input inputMode="decimal" value={fixed} onChange={(e) => setFixed(e.target.value)} placeholder="169,90" /></Field>
+        <Field label="Usuários incluídos (qualquer tipo) — vazio = 3 completos"><Input inputMode="numeric" value={incl} onChange={(e) => setIncl(e.target.value)} placeholder="10" /></Field>
+        <Field label="Teto de usuários cobrados"><Input inputMode="numeric" value={cap} onChange={(e) => setCap(e.target.value)} /></Field>
+        <label className="flex items-center justify-between text-sm">Renovação automática <Switch checked={renew} onCheckedChange={setRenew} /></label>
+        <Field label="Observação"><Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ex.: cliente piloto" /></Field>
+        <Button className="w-full" onClick={() => run(false)}>Salvar condições</Button>
+        {t.configured && <Button className="w-full" variant="ghost" onClick={() => run(true)}>Voltar à tabela padrão</Button>}
+      </div>
+    </Section>
   );
 }
 
@@ -553,7 +625,9 @@ function ModulesTab({ d }: { d: SubscriberDetail }) {
   const [quota, setQuota] = useState(String(d.ai.quota));
   const [price, setPrice] = useState(String(d.ai.price));
   const [aiActive, setAiActive] = useState(d.ai.active);
-  useEffect(() => { setQuota(String(d.ai.quota)); setPrice(String(d.ai.price)); setAiActive(d.ai.active); }, [d.ai.quota, d.ai.price, d.ai.active]);
+  const [freeUntil, setFreeUntil] = useState(d.ai.freeUntil ?? "");
+  useEffect(() => { setQuota(String(d.ai.quota)); setPrice(String(d.ai.price)); setAiActive(d.ai.active); setFreeUntil(d.ai.freeUntil ?? ""); }, [d.ai.quota, d.ai.price, d.ai.active, d.ai.freeUntil]);
+  const pkg = AI_PACKAGES.find((p) => String(p.quota) === quota);
 
   return (
     <div className="grid gap-4 lg:grid-cols-3">
@@ -584,8 +658,24 @@ function ModulesTab({ d }: { d: SubscriberDetail }) {
       <Section title="Plano Core AI" desc="Add-on com franquia mensal de análises. Acabou a franquia, a IA pausa até o mês seguinte.">
         {!coreAi?.enabled && <p className="mb-3 text-sm text-muted-foreground">Ligue o módulo Core AI para a empresa usar a franquia.</p>}
         <div className="space-y-3">
+          <Field label="Pacote">
+            <Select
+              value={pkg ? String(pkg.quota) : "custom"}
+              onValueChange={(v) => {
+                const p = AI_PACKAGES.find((x) => String(x.quota) === v);
+                if (p) { setQuota(String(p.quota)); setPrice(String(p.price)); }
+              }}
+            >
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {AI_PACKAGES.map((p) => <SelectItem key={p.quota} value={String(p.quota)}>{p.quota} análises · {p.price ? brl(p.price) : "incluído"}</SelectItem>)}
+                <SelectItem value="custom">Personalizado</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
           <Field label="Análises por mês"><Input type="number" min={0} value={quota} onChange={(e) => setQuota(e.target.value)} /></Field>
-          <Field label="Valor do add-on (R$/mês)"><Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+          <Field label="Valor do add-on (R$/mês)"><Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} disabled={!!pkg} /></Field>
+          <Field label="Sem custo até (opcional)"><Input type="date" value={freeUntil} onChange={(e) => setFreeUntil(e.target.value)} /></Field>
           <label className="flex items-center justify-between text-sm">
             Plano ativo
             <Switch checked={aiActive} onCheckedChange={setAiActive} />
@@ -595,7 +685,7 @@ function ModulesTab({ d }: { d: SubscriberDetail }) {
             disabled={!d.ai.ready}
             onClick={() =>
               run(
-                saveAi({ data: { orgId: d.org.id, monthly_quota: Math.max(0, Math.round(Number(quota) || 0)), price_monthly: Number(price.replace(",", ".")) || 0, active: aiActive } }),
+                saveAi({ data: { orgId: d.org.id, monthly_quota: Math.max(0, Math.round(Number(quota) || 0)), price_monthly: Number(price.replace(",", ".")) || 0, active: aiActive, free_until: freeUntil || (d.ai.freeUntil ? null : undefined) } }),
                 "Plano Core AI salvo",
               )
             }

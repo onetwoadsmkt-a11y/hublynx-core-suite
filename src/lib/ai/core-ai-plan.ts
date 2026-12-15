@@ -1,6 +1,6 @@
 /** Regras do plano Core AI (franquia mensal). Puro e testado. */
 
-export const DEFAULT_AI_QUOTA = 300;
+export const DEFAULT_AI_QUOTA = 50;
 
 /** Início do mês corrente no horário de Brasília, em ISO (para filtrar o consumo). */
 export function monthStartBR(now = new Date()): string {
