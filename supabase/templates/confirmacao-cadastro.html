@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Confirme seu e-mail · Core Suite CRM</title>
+</head>
+<body style="margin:0;padding:0;background:#EEF2F5;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">Confirme seu e-mail e comece seu teste grátis de 14 dias do Core Suite.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#EEF2F5;">
+  <tr>
+    <td align="center" style="padding:32px 12px;">
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#FFFFFF;border-radius:18px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;">
+        <tr>
+          <td style="background:#071A3D;padding:28px 36px;">
+            <img src="https://acesso.coresuitecrm.com.br/email/core-suite-logo-branco.png" width="207" height="50" alt="Core Suite CRM" style="display:block;border:0;outline:none;width:207px;height:50px;">
+          </td>
+        </tr>
+        <tr>
+          <td style="height:5px;line-height:5px;font-size:0;background:#00D084;">&nbsp;</td>
+        </tr>
+        <tr>
+          <td style="padding:36px 36px 8px;color:#071A3D;">
+            <p style="margin:0 0 6px;font-size:13px;font-weight:bold;letter-spacing:1px;color:#00875A;text-transform:uppercase;">Teste grátis · 14 dias</p>
+            <h1 style="margin:0 0 16px;font-size:26px;line-height:1.25;font-weight:bold;color:#071A3D;">{{ if .Data.full_name }}Olá, {{ .Data.full_name }}!{{ else }}Olá!{{ end }} Seu Core está pronto.</h1>
+            <p style="margin:0 0 26px;font-size:16px;line-height:1.6;color:#33415C;">Falta só confirmar o seu e-mail{{ if .Data.company_name }} para liberar o Core da <strong>{{ .Data.company_name }}</strong>{{ end }}. O botão confirma e já abre o Core. Nas próximas vezes, entre com o seu e-mail e a senha que você criou.</p>
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td align="center" bgcolor="#00D084" style="border-radius:12px;">
+                  <a href="https://acesso.coresuitecrm.com.br/auth/callback?token_hash={{ .TokenHash }}&type=signup" target="_blank" style="display:inline-block;padding:16px 30px;font-size:16px;font-weight:bold;color:#071A3D;text-decoration:none;border-radius:12px;">Confirmar e entrar no Core</a>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:28px 36px 8px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F6F8F7;border-radius:14px;">
+              <tr>
+                <td style="padding:22px 24px;color:#071A3D;">
+                  <p style="margin:0 0 14px;font-size:15px;font-weight:bold;">Por onde começar</p>
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                    <tr>
+                      <td width="34" valign="top" style="padding:0 0 12px;"><span style="display:inline-block;width:24px;height:24px;line-height:24px;border-radius:12px;background:#071A3D;color:#FFFFFF;font-size:12px;font-weight:bold;text-align:center;">1</span></td>
+                      <td valign="top" style="padding:2px 0 12px;font-size:14px;line-height:1.5;color:#33415C;"><strong style="color:#071A3D;">Coloque a sua marca</strong> — logo e cores da empresa em Configurações › Aparência.</td>
+                    </tr>
+                    <tr>
+                      <td width="34" valign="top" style="padding:0 0 12px;"><span style="display:inline-block;width:24px;height:24px;line-height:24px;border-radius:12px;background:#071A3D;color:#FFFFFF;font-size:12px;font-weight:bold;text-align:center;">2</span></td>
+                      <td valign="top" style="padding:2px 0 12px;font-size:14px;line-height:1.5;color:#33415C;"><strong style="color:#071A3D;">Monte o seu pipeline</strong> — etapas de venda, leads e próxima ação de cada um.</td>
+                    </tr>
+                    <tr>
+                      <td width="34" valign="top"><span style="display:inline-block;width:24px;height:24px;line-height:24px;border-radius:12px;background:#071A3D;color:#FFFFFF;font-size:12px;font-weight:bold;text-align:center;">3</span></td>
+                      <td valign="top" style="padding:2px 0 0;font-size:14px;line-height:1.5;color:#33415C;"><strong style="color:#071A3D;">Crie o primeiro projeto</strong> — etapas, equipe e o portal para o seu cliente acompanhar.</td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:20px 36px 32px;font-size:13px;line-height:1.6;color:#5B6B84;">
+            O botão não abriu? Copie e cole este endereço no navegador:<br>
+            <a href="https://acesso.coresuitecrm.com.br/auth/callback?token_hash={{ .TokenHash }}&type=signup" style="color:#00875A;word-break:break-all;">https://acesso.coresuitecrm.com.br/auth/callback?token_hash={{ .TokenHash }}&amp;type=signup</a><br><br>
+            Se você não fez este cadastro, ignore este e-mail. Nenhuma conta será ativada.
+          </td>
+        </tr>
+        <tr>
+          <td style="background:#071A3D;padding:22px 36px;color:#A9B6CC;font-size:12px;line-height:1.7;">
+            <strong style="color:#FFFFFF;">Core Suite CRM</strong> · Venda, projeto e cliente num só lugar.<br>
+            <a href="https://coresuitecrm.com.br" style="color:#7CE8BF;text-decoration:none;">coresuitecrm.com.br</a> &nbsp;·&nbsp;
+            <a href="https://wa.me/5512982618659" style="color:#7CE8BF;text-decoration:none;">WhatsApp (12) 98261-8659</a> &nbsp;·&nbsp;
+            <a href="mailto:contato@coresuitecrm.com.br" style="color:#7CE8BF;text-decoration:none;">contato@coresuitecrm.com.br</a>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>

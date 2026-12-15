@@ -9,32 +9,20 @@ import { SignupMailTest } from "@/components/admin/SignupMailTest";
 import { dateTimeBR } from "@/components/admin/subscriber-ui";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+// modelo do e-mail de confirmação (com logo e identidade do Core) para colar no Supabase
+import confirmTemplate from "../../../supabase/templates/confirmacao-cadastro.html?raw";
+import magicTemplate from "../../../supabase/templates/link-de-acesso.html?raw";
 
 export const Route = createFileRoute("/_authenticated/admin/email")({
   head: () => ({ meta: [{ title: "Configuração de e-mail — Central Administrativa" }] }),
   component: EmailPage,
 });
 
-const ACCESS = "https://acesso.coresuitecrm.com.br";
 
-const CONFIRM_SUBJECT = "Confirme seu e-mail · Core Suite CRM";
-const CONFIRM_HTML = `<div style="font-family:Arial,Helvetica,sans-serif;background:#F6F8F7;padding:24px">
-  <div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden">
-    <div style="background:#071A3D;color:#ffffff;padding:22px 28px;font-size:20px;font-weight:bold">Core Suite CRM</div>
-    <div style="padding:28px;color:#071A3D;font-size:15px;line-height:1.6">
-      <p style="margin:0 0 12px"><strong>Seu teste grátis de 14 dias está pronto.</strong></p>
-      <p style="margin:0 0 20px">Confirme seu e-mail para entrar no Core com a senha que você criou.</p>
-      <p style="margin:0 0 24px"><a href="${ACCESS}/auth/callback?token_hash={{ .TokenHash }}&type=signup" style="background:#00D084;color:#071A3D;text-decoration:none;font-weight:bold;padding:14px 22px;border-radius:10px;display:inline-block">Confirmar e entrar</a></p>
-      <p style="margin:0;color:#5B6B84;font-size:13px">Se você não pediu este cadastro, ignore este e-mail.</p>
-    </div>
-  </div>
-</div>`;
+const CONFIRM_SUBJECT = "Confirme seu e-mail e comece seu teste · Core Suite CRM";
+const CONFIRM_HTML = confirmTemplate;
 const MAGIC_SUBJECT = "Seu link de acesso · Core Suite CRM";
-const MAGIC_HTML = `<div style="font-family:Arial,Helvetica,sans-serif;padding:24px;color:#071A3D">
-  <p><strong>Core Suite CRM</strong></p>
-  <p>Use o botão abaixo para entrar no Core.</p>
-  <p><a href="${ACCESS}/auth/callback?token_hash={{ .TokenHash }}&type=magiclink" style="background:#00D084;color:#071A3D;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:10px;display:inline-block">Entrar no Core</a></p>
-</div>`;
+const MAGIC_HTML = magicTemplate;
 
 function EmailPage() {
   const fn = useServerFn(getSignupMailStatus);
