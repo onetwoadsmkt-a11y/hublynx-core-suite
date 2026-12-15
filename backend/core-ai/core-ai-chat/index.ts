@@ -30,6 +30,7 @@ Deno.serve(async (req) => {
     const {
       organization_id,
       lead_id,
+      compare_id,
       mode: requested,
       question,
       turns,
@@ -138,6 +139,73 @@ Deno.serve(async (req) => {
         ].includes(stage.pipeline_id)
       )
         return reply({ error: "Funil não autorizado" }, 403);
+      if (compare_id != null) {
+        if (
+          typeof compare_id !== "string" ||
+          !/^[0-9a-f-]{36}$/i.test(compare_id) ||
+          compare_id === lead_id
+        )
+          return reply({ error: "Comparação inválida" }, 400);
+        const { data: other, error: otherError } = await db
+          .from("leads")
+          .select(
+            "stage_id,name,status,lead_score,lead_classification,last_contact_at,next_action_at",
+          )
+          .eq("organization_id", org)
+          .eq("id", compare_id)
+          .maybeSingle();
+        if (otherError || !other)
+          return reply({ error: "Segundo lead indisponível" }, 403);
+        const { data: otherStage } = await db
+          .from("pipeline_stages")
+          .select("name,pipeline_id")
+          .eq("organization_id", org)
+          .eq("id", other.stage_id)
+          .maybeSingle();
+        if (
+          !otherStage ||
+          ![
+            "6c8c2e79-48fc-408e-8a1d-80975663da75",
+            "43a68719-131b-46aa-8e9a-2cd6d0633379",
+          ].includes(otherStage.pipeline_id)
+        )
+          return reply({ error: "Funil não autorizado" }, 403);
+        const summary = (r: typeof other, etapa: string) => ({
+          etapa,
+          status: r.status,
+          score: r.lead_score,
+          classificacao: r.lead_classification,
+          ultimoContato: r.last_contact_at,
+          proximaAcao: r.next_action_at,
+        });
+        const names = [lead.name, other.name]
+          .flatMap((n) => String(n ?? "").split(/\s+/))
+          .filter((n) => /^[\p{L}]{2,}$/u.test(n));
+        const redact = (v: unknown, n = 1600) =>
+          names.reduce(
+            (s, name) =>
+              s.replace(
+                new RegExp("(?<![\\p{L}])" + name + "(?![\\p{L}])", "giu"),
+                "[nome]",
+              ),
+            cleanChat(v, n),
+          );
+        const analysis = await generate(
+          key,
+          guide +
+            " Compare apenas os dois registros autorizados. Identifique-os como Lead A e Lead B na ordem apresentada. Não use nomes nem suponha fatos ou conversões.",
+          {
+            hoje: new Date().toISOString(),
+            pergunta: redact(pergunta),
+            historico: context(turns, redact),
+            A: summary(lead, stage.name),
+            B: summary(other, otherStage.name),
+            quadro: board,
+          },
+        );
+        success = true;
+        return reply({ analysis });
+      }
       const history = () =>
         db
           .from("core_ai_lead_history")

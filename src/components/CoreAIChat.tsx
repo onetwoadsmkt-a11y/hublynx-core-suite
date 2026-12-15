@@ -5,7 +5,7 @@ import { coreAiErrorMessage } from "@/lib/ai/ai-error";
 import { CoreAIWindow, type RequestChat } from "./CoreAIWindow";
 async function search(term: string, signal: AbortSignal) {
   const { data, error } = await (supabase as any)
-    .rpc("core_ai_search_leads", { search_name: term })
+    .rpc("core_ai_lookup", { search_name: term })
     .abortSignal(signal);
   if (error) throw error;
   return data ?? [];

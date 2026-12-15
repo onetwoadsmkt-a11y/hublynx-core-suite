@@ -1,3 +1,4 @@
+import { references } from "./leadLookup";
 import "./core-ai.css";
 import { useEffect, useState, useRef, useId } from "react";
 import {
@@ -24,11 +25,18 @@ const detail = (lead: Lead) =>
   ]
     .filter(Boolean)
     .join(" · ");
-type Entry = Turn & { lead?: Lead | null };
+type Entry = Turn & { lead?: Lead | null; second?: Lead };
+type Choice = {
+  message: string;
+  terms: string[];
+  found: Lead[];
+  options: Lead[];
+};
 export type Turn = { question: string; answer: string };
 export type RequestChat = {
   mode: "unified";
   lead_id?: string;
+  compare_id?: string;
   question: string;
   turns: Turn[];
 };
@@ -44,6 +52,9 @@ export function CoreAIWindow({
 }: Adapter) {
   const [large, setLarge] = useState(false);
   const [turns, setTurns] = useState<Entry[]>([]);
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const [pair, setPair] = useState<Lead>();
+  const [looking, setLooking] = useState(false);
   const [pending, setPending] = useState("");
   const scroll = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -90,6 +101,8 @@ export function CoreAIWindow({
   function edit(value: string) {
     setName(value);
     setSelected(null);
+    setPair(undefined);
+    setChoice(null);
     setError("");
     setMatches([]);
     setActive(-1);
@@ -99,6 +112,8 @@ export function CoreAIWindow({
   }
   function choose(lead: Lead) {
     setSelected(lead);
+    setPair(undefined);
+    setChoice(null);
     setName(lead.name);
     setExpanded(false);
     setMatches([]);
@@ -106,36 +121,80 @@ export function CoreAIWindow({
     setError("");
     requestAnimationFrame(() => textarea.current?.focus());
   }
-  const ready = !!selected || !name.trim();
+  const ready = !choice && (!!selected || !name.trim());
   useEffect(() => {
-    if (open && scroll.current && (turns.length || pending || error))
+    if (open && scroll.current && (turns.length || pending || error || choice))
       scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [open, pending, turns.length, error]);
+  }, [open, pending, turns.length, error, choice]);
   function close() {
     setOpen(false);
     setExpanded(false);
     trigger.current?.focus();
   }
-  async function submit(value = question) {
+  async function submit(
+    value = question,
+    resolved: Lead[] = [],
+    refs?: string[],
+  ) {
     const message = value.trim();
-    if (!ready || busy || !message) return;
+    if (busy || !message || (!ready && !refs)) return;
+    const terms = refs ?? references(message);
     setBusy(true);
+    setChoice(null);
     setPending(message);
     setError("");
     setQuestion("");
     try {
+      const found = [...resolved];
+      setLooking(terms.length > found.length);
+      for (let i = found.length; i < terms.length; i++) {
+        const options = await search(terms[i], new AbortController().signal);
+        if (!options.length) {
+          setQuestion(message);
+          setError(
+            "Nenhum lead encontrado para “" +
+              terms[i] +
+              "”. Confira o nome, telefone ou e-mail e tente novamente.",
+          );
+          return;
+        }
+        if (options.length > 1) {
+          setChoice({ message, terms, found, options });
+          return;
+        }
+        found.push(options[0]);
+      }
+      if (found.length === 2 && found[0].id === found[1].id) {
+        setQuestion(message);
+        setError("Escolha dois leads diferentes para comparar.");
+        return;
+      }
+      const target = found[0] ?? selected;
+      const second = terms.length ? found[1] : pair;
+      if (target && terms.length) {
+        choose(target);
+        setPair(second);
+      }
+      setLooking(false);
       const answer = await ask({
         mode: "unified",
-        lead_id: selected?.id,
+        lead_id: target?.id,
+        compare_id: second?.id,
         question: message,
         turns: turns
-          .filter((t) => !t.lead || t.lead.id === selected?.id)
+          .filter(
+            (t) =>
+              !t.lead ||
+              (t.lead.id === target?.id && t.second?.id === second?.id),
+          )
           .slice(-6)
           .map(({ question, answer }) => ({ question, answer })),
       });
       if (!answer?.trim()) throw new Error("Resposta vazia. Tente novamente.");
       setTurns((prev) =>
-        [...prev, { question: message, answer, lead: selected }].slice(-30),
+        [...prev, { question: message, answer, lead: target, second }].slice(
+          -30,
+        ),
       );
     } catch (e) {
       setQuestion(message);
@@ -143,6 +202,7 @@ export function CoreAIWindow({
         e instanceof Error ? e.message : "Falha ao responder. Tente novamente.",
       );
     } finally {
+      setLooking(false);
       setPending("");
       setBusy(false);
       requestAnimationFrame(() => {
@@ -246,9 +306,9 @@ export function CoreAIWindow({
                   }
                   className="w-full rounded-lg border bg-white py-2 pl-3 pr-10 text-base focus:border-emerald-600"
                   value={name}
-                  disabled={busy}
-                  maxLength={100}
-                  placeholder="Digite pelo menos 2 letras"
+                  disabled={busy || !!choice}
+                  maxLength={254}
+                  placeholder="Nome, telefone ou e-mail"
                   onFocus={(e) => {
                     if (selected) e.currentTarget.select();
                     else if (!expanded) edit(name);
@@ -289,7 +349,7 @@ export function CoreAIWindow({
                   <button
                     type="button"
                     aria-label="Limpar lead"
-                    disabled={busy}
+                    disabled={busy || !!choice}
                     className="absolute inset-y-0 right-0 px-3 text-slate-500"
                     onClick={() => {
                       edit("");
@@ -302,7 +362,21 @@ export function CoreAIWindow({
               </div>
               {selected && (
                 <div className="mt-1 text-xs font-medium text-emerald-800">
-                  Selecionado · {detail(selected)}
+                  {pair ? (
+                    <>
+                      Comparando com {pair.name}{" "}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className="underline"
+                        onClick={() => setPair(undefined)}
+                      >
+                        Encerrar comparação
+                      </button>
+                    </>
+                  ) : (
+                    <>Selecionado · {detail(selected)}</>
+                  )}
                 </div>
               )}
               {show && (
@@ -357,7 +431,7 @@ export function CoreAIWindow({
             aria-label="Mensagens"
             className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 text-sm leading-relaxed [overflow-wrap:anywhere]"
           >
-            {!turns.length && !pending && (
+            {!turns.length && !pending && !choice && (
               <div className="mx-auto max-w-md pt-2">
                 <Sparkles size={25} className="mb-3 text-emerald-700" />
                 <h3 className="text-lg font-bold">
@@ -366,19 +440,22 @@ export function CoreAIWindow({
                 <p className="mb-4 mt-1 text-sm text-slate-600">
                   {selected
                     ? "Pergunte sobre este lead, o Kanban ou sua estratégia comercial."
-                    : "Converse sobre vendas e o Kanban ou selecione um lead para analisar o histórico dele."}
+                    : "Peça uma análise pelo nome, telefone ou e-mail. Você também pode comparar dois leads ou consultar o Kanban."}
                 </p>
                 {[
                   selected
                     ? "Qual é o próximo passo para este lead?"
-                    : "Como responder a uma objeção de preço?",
+                    : "Busque o lead ",
                   "Onde há mais ações vencidas no Kanban?",
                 ].map((h) => (
                   <button
                     type="button"
                     key={h}
                     className="mb-2 flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 text-left font-medium text-emerald-900 hover:border-emerald-500"
-                    onClick={() => setQuestion(h)}
+                    onClick={() => {
+                      setQuestion(h);
+                      textarea.current?.focus();
+                    }}
                   >
                     {h}
                     <ArrowUpRight size={16} className="shrink-0" />
@@ -389,7 +466,14 @@ export function CoreAIWindow({
             {[
               ...turns,
               ...(pending
-                ? [{ question: pending, answer: "", lead: selected }]
+                ? [
+                    {
+                      question: pending,
+                      answer: "",
+                      lead: looking ? null : selected,
+                      second: looking ? undefined : pair,
+                    },
+                  ]
                 : []),
             ].map((t, i) => (
               <div key={i} className="space-y-3">
@@ -397,6 +481,7 @@ export function CoreAIWindow({
                   {t.lead && (
                     <span className="block text-xs font-semibold text-emerald-100">
                       {t.lead.name}
+                      {t.second ? " × " + t.second.name : ""}
                     </span>
                   )}
                   {t.question}
@@ -417,11 +502,55 @@ export function CoreAIWindow({
                               v
                             ),
                           )
-                      : "Analisando…"}
+                      : looking
+                        ? "Buscando no CRM…"
+                        : "Analisando…"}
                   </div>
                 </div>
               </div>
             ))}
+            {choice && (
+              <div className="space-y-2">
+                <p className="ml-auto w-fit max-w-[88%] rounded-2xl bg-[#00594d] px-4 py-2 text-white">
+                  {choice.message}
+                </p>
+                <div className="rounded-2xl border border-slate-200 bg-white p-3">
+                  <strong>Qual lead você quis dizer?</strong>
+                  <div className="my-2 max-h-40 overflow-y-auto">
+                    {choice.options.map((l) => (
+                      <button
+                        type="button"
+                        key={l.id}
+                        className="block w-full rounded-lg p-2 text-left hover:bg-emerald-50"
+                        onClick={() =>
+                          void submit(
+                            choice.message,
+                            [...choice.found, l],
+                            choice.terms,
+                          )
+                        }
+                      >
+                        <b>{l.name}</b>
+                        <span className="block text-xs text-slate-600">
+                          {detail(l)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="font-medium text-emerald-800 underline"
+                    onClick={() => {
+                      setQuestion(choice.message);
+                      setChoice(null);
+                      requestAnimationFrame(() => textarea.current?.focus());
+                    }}
+                  >
+                    Editar pergunta
+                  </button>
+                </div>
+              </div>
+            )}
             {error && (
               <p role="alert" className="text-red-700">
                 {error}
@@ -446,9 +575,11 @@ export function CoreAIWindow({
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
                 placeholder={
-                  !ready
-                    ? "Selecione um lead ou limpe a busca…"
-                    : "Digite sua mensagem…"
+                  choice
+                    ? "Escolha um resultado acima…"
+                    : !ready
+                      ? "Selecione um lead ou limpe a busca…"
+                      : "Digite sua mensagem…"
                 }
                 onKeyDown={(e) => {
                   if (
