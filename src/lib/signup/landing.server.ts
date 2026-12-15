@@ -314,8 +314,47 @@ export async function vaultSmtpPassword(admin: Admin): Promise<string | null> {
   }
 }
 
+/**
+ * Como o e-mail do cadastro sai (Central › Configuração de e-mail, app_config "signup_mail_mode"):
+ * - "supabase": o próprio Supabase Auth envia, pelo SMTP da Hostinger configurado no painel do
+ *   Supabase (Authentication › SMTP), com o modelo "Confirm signup" apontando para /auth/callback.
+ *   É o caminho que funciona quando a hospedagem do Core não deixa abrir conexão SMTP.
+ * - "smtp" (padrão): o Core conecta no SMTP (sendAsSignupMailbox).
+ */
+export async function signupMailMode(admin: Admin): Promise<"supabase" | "smtp"> {
+  try {
+    const { data } = await admin.from("app_config").select("value").eq("key", "signup_mail_mode").maybeSingle();
+    return (data?.value as { mode?: string } | null)?.mode === "supabase" ? "supabase" : "smtp";
+  } catch {
+    return "smtp";
+  }
+}
+
+async function anonClient() {
+  const { createClient } = await import("@supabase/supabase-js");
+  const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } = await import("@/integrations/supabase/env");
+  return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+/** Supabase Auth manda o e-mail de confirmação (conta ainda não confirmada). */
+export async function sendViaSupabaseAuth(email: string, origin: string) {
+  const sb = await anonClient();
+  const { error } = await sb.auth.resend({ type: "signup", email, options: { emailRedirectTo: `${origin}/auth/callback` } });
+  const attempt: MailAttempt = { via: "Supabase Auth (SMTP do Supabase)", host: "supabase", port: 0, security: "-", ok: !error, ...(error ? { error: error.message } : {}) };
+  return { sent: !error, from: error ? null : SIGNUP_FROM, attempts: [attempt] };
+}
+
+/** Teste pelo Supabase Auth: link de acesso para quem já tem conta (mesmo SMTP do cadastro). */
+export async function testViaSupabaseAuth(email: string, origin: string) {
+  const sb = await anonClient();
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: `${origin}/auth/callback` } });
+  const attempt: MailAttempt = { via: "Supabase Auth (link de acesso)", host: "supabase", port: 0, security: "-", ok: !error, ...(error ? { error: /signups not allowed|not found|user/i.test(error.message) ? `${error.message} — use um e-mail que já tem conta no Core.` : error.message } : {}) };
+  return { sent: !error, from: error ? null : SIGNUP_FROM, attempts: [attempt] };
+}
+
 /** 3) e-mail de verificação do cadastro (só como contato@coresuitecrm.com.br). */
 export async function sendVerification(admin: Admin, d: LandingInput, link: string, origin: string) {
+  if ((await signupMailMode(admin)) === "supabase") return sendViaSupabaseAuth(d.email, origin);
   const mail = verificationMail(d, link, origin);
   return sendAsSignupMailbox(admin, { to: d.email, toName: d.nome, subject: mail.subject, text: mail.text, html: mail.html });
 }

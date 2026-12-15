@@ -15,7 +15,11 @@ export const testSignupMail = createServerFn({ method: "POST" })
     const admin = supabaseAdmin as any;
     const { data: pa } = await admin.from("platform_admins").select("user_id").eq("user_id", context.userId).maybeSingle();
     if (!pa) throw new Error("Acesso restrito à administração da plataforma.");
-    const { sendAsSignupMailbox } = await import("./landing.server");
+    const { sendAsSignupMailbox, signupMailMode, testViaSupabaseAuth, accessOrigin } = await import("./landing.server");
+    if ((await signupMailMode(admin)) === "supabase") {
+      const r = await testViaSupabaseAuth(data.to, await accessOrigin());
+      return { sent: r.sent, attempts: r.attempts, secretConfigured: !!process.env["SIGNUP_SMTP_PASSWORD"] };
+    }
     const when = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date());
     const r = await sendAsSignupMailbox(admin, {
       to: data.to,
@@ -42,11 +46,13 @@ export const getSignupMailStatus = createServerFn({ method: "GET" })
       .order("updated_at", { ascending: false })
       .limit(1);
     const acc = ((accounts ?? []) as any[])[0] ?? null;
-    const { vaultSmtpPassword } = await import("./landing.server");
+    const { vaultSmtpPassword, signupMailMode } = await import("./landing.server");
     const inVault = !!(await vaultSmtpPassword(admin));
+    const mode = await signupMailMode(admin);
     return {
       from: "contato@coresuitecrm.com.br",
       vault: inVault,
+      mode,
       secret: {
         configured: !!process.env["SIGNUP_SMTP_PASSWORD"],
         host: process.env["SIGNUP_SMTP_HOST"] || "smtp.hostinger.com",
@@ -54,4 +60,20 @@ export const getSignupMailStatus = createServerFn({ method: "GET" })
       },
       mailbox: acc ? { host: acc.smtp_host as string, port: Number(acc.smtp_port), security: acc.smtp_security as string, updatedAt: acc.updated_at as string } : null,
     };
+  });
+
+/** Escolhe como o e-mail do cadastro sai: pelo Core (SMTP) ou pelo Supabase Auth. */
+export const setSignupMailMode = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ mode: z.enum(["supabase", "smtp"]) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as any;
+    const { data: pa } = await admin.from("platform_admins").select("user_id").eq("user_id", context.userId).maybeSingle();
+    if (!pa) throw new Error("Acesso restrito à administração da plataforma.");
+    const { error } = await admin
+      .from("app_config")
+      .upsert({ key: "signup_mail_mode", value: { mode: data.mode }, updated_at: new Date().toISOString() }, { onConflict: "key" });
+    if (error) throw new Error(error.message);
+    return { ok: true as const };
   });
