@@ -1,28 +1,19 @@
-import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckCircle2, Copy, XCircle } from "lucide-react";
+import { CheckCircle2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { getSignupMailStatus, setSignupMailMode } from "@/lib/signup/signup-mail.functions";
 import { SignupMailTest } from "@/components/admin/SignupMailTest";
 import { dateTimeBR } from "@/components/admin/subscriber-ui";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-// modelo do e-mail de confirmação (com logo e identidade do Core) para colar no Supabase
-import confirmTemplate from "../../../supabase/templates/confirmacao-cadastro.html?raw";
-import magicTemplate from "../../../supabase/templates/link-de-acesso.html?raw";
+import { EmailTemplatesEditor } from "@/components/admin/EmailTemplatesEditor";
 
 export const Route = createFileRoute("/_authenticated/admin/email")({
   head: () => ({ meta: [{ title: "Configuração de e-mail — Central Administrativa" }] }),
   component: EmailPage,
 });
-
-
-const CONFIRM_SUBJECT = "Confirme seu e-mail e comece seu teste · Core Suite CRM";
-const CONFIRM_HTML = confirmTemplate;
-const MAGIC_SUBJECT = "Seu link de acesso · Core Suite CRM";
-const MAGIC_HTML = magicTemplate;
 
 function EmailPage() {
   const fn = useServerFn(getSignupMailStatus);
@@ -98,20 +89,16 @@ function EmailPage() {
           <Step n="2" title="Limite de envio">
             Em <strong>Authentication › Rate Limits</strong>, ajuste o limite de e-mails por hora para pelo menos 30.
           </Step>
-          <Step n="3" title="Modelo “Confirm signup”">
-            Em <strong>Authentication › Emails › Templates › Confirm signup</strong>, troque o assunto e o conteúdo pelos abaixo e salve.
-            <CopyBlock label="Assunto" text={CONFIRM_SUBJECT} />
-            <CopyBlock label="Conteúdo (HTML)" text={CONFIRM_HTML} />
+          <Step n="3" title="Modelos de e-mail">
+            Edite e publique em <strong>Modelos de e-mail</strong>, logo abaixo. Com o token de gestão no Vault (migração 46), “Publicar no Supabase” troca os modelos direto, sem abrir o painel.
           </Step>
-          <Step n="4" title="Modelo “Magic Link” (usado no teste)">
-            <CopyBlock label="Assunto" text={MAGIC_SUBJECT} />
-            <CopyBlock label="Conteúdo (HTML)" text={MAGIC_HTML} />
-          </Step>
-          <Step n="5" title="Testar">
+          <Step n="4" title="Testar">
             Use “Enviar teste” abaixo com um e-mail que <strong>já tem conta</strong> no Core (ele recebe o link de acesso pelo mesmo SMTP). Depois faça um cadastro de verdade pela landing com um e-mail novo.
           </Step>
         </Card>
       )}
+
+      <EmailTemplatesEditor />
 
       <SignupMailTest />
     </div>
@@ -164,24 +151,5 @@ function Li({ k, v }: { k: string; v: string }) {
       <span className="text-xs">{k}</span>
       <span className="block font-medium text-foreground">{v}</span>
     </li>
-  );
-}
-
-function CopyBlock({ label, text }: { label: string; text: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <div className="mt-2">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold text-foreground">{label}</span>
-        <button
-          type="button"
-          className="inline-flex items-center gap-1 text-xs underline"
-          onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); })}
-        >
-          <Copy className="h-3 w-3" /> {done ? "Copiado" : "Copiar"}
-        </button>
-      </div>
-      <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-[11px] text-foreground">{text}</pre>
-    </div>
   );
 }

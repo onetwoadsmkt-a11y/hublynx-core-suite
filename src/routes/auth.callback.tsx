@@ -34,7 +34,7 @@ function AuthCallbackPage() {
       const tokenHash = query.get("token_hash");
       if (tokenHash) {
         // tenta o tipo informado e, se não bater, os outros (token recusado não é consumido)
-        type OtpType = "magiclink" | "signup" | "email" | "invite" | "recovery";
+        type OtpType = "magiclink" | "signup" | "email" | "invite" | "recovery" | "email_change";
         const given = (query.get("type") as OtpType | null) ?? "signup";
         const order = [given, "signup", "magiclink", "email"].filter(
           (t, i, all) => all.indexOf(t) === i,
@@ -47,6 +47,11 @@ function AuthCallbackPage() {
         }
         if (cancelled) return;
         window.history.replaceState(null, "", "/auth/callback");
+        // redefinir senha: entra pelo link e cria a senha nova
+        if (!otpError && given === "recovery") {
+          window.location.replace("/reset-password");
+          return;
+        }
         if (otpError) {
           setMessage(
             "Este link de acesso já foi usado ou venceu. Se ainda não entrou, faça o cadastro de novo em coresuitecrm.com.br com o mesmo e-mail para receber outro link.",
