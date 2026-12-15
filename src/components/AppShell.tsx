@@ -36,7 +36,7 @@ import { isProjectOnlyAccess, orgModuleForPath } from "@/lib/org/modules-map";
 import { useMyTasks } from "@/hooks/useMyTasks";
 import { runTaskNotificationsNow } from "@/lib/tasks/my-tasks.functions";
 import { ClipboardList, KeyRound } from "lucide-react";
-import { CreditCard, Globe } from "lucide-react";
+import { CreditCard, Globe, ReceiptText } from "lucide-react";
 import { WorkspaceSwitcher } from "@/components/workspaces/WorkspaceSwitcher";
 import { PriorityAlertModal, usePriorityAlerts } from "@/components/tasks/PriorityAlerts";
 import { LeadCardHost } from "@/components/pipeline/LeadCardHost";
@@ -99,11 +99,12 @@ export function useNavModel() {
           items: [
             ...g.items,
             ...(canPortal ? [{ to: "/portal-clientes", label: "Portal do cliente", icon: Globe }] : []),
-            ...(org.isOrgAdmin && !org.activeOrg?.support ? [{ to: "/assinatura", label: "Assinatura", icon: CreditCard }] : []),
+            ...(org.isOrgAdmin && !org.activeOrg?.support ? [{ to: "/assinatura", label: "Assinatura e cobranças", icon: CreditCard }] : []),
             ...(isAdmin
               ? [
                   { to: "/admin", label: "Central Administrativa", icon: Shield },
                   { to: "/admin/assinaturas", label: "Assinaturas (Admin)", icon: CreditCard },
+                  { to: "/admin/cobrancas", label: "Cobranças (Admin)", icon: ReceiptText },
                   { to: "/admin/usuarios", label: "Usuários (Admin)", icon: Shield },
                 ]
               : []),

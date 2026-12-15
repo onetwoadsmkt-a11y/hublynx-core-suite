@@ -889,3 +889,129 @@ export const setUserModulePermission = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true as const };
   });
+
+// Visão da plataforma. Não entrega dados de pagador, tokens ou códigos de pagamento.
+type BillingCompany = { id: string; name: string; status: string };
+type BillingContract = {
+  organization_id: string;
+  billing_status: string | null;
+  billing_cycle: string | null;
+  current_period_end: string | null;
+  last_payment_at: string | null;
+  status: string;
+};
+type BillingRequest = {
+  organization_id: string;
+  state: string;
+  cycle: string;
+  subscription_id: string | null;
+  created_at: string;
+};
+type BillingEvent = {
+  organization_id: string;
+  event: string;
+  processed_at: string;
+  due_date: string | null;
+  asaas_subscription_id: string;
+};
+
+export const listCoreBilling = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: unknown) => z.object({ environment: z.enum(["production", "sandbox"]) }).parse(v))
+  .handler(async ({ data, context }) => {
+    const db = await adminDb(context.supabase, context.userId);
+    async function read<T>(query: () => any) {
+      const rows: T[] = [];
+      for (let i = 0; ; i += 500) {
+        const result = await query().range(i, i + 499);
+        if (result.error) throw new Error("Não foi possível carregar as cobranças.");
+        rows.push(...result.data);
+        if (result.data.length < 500) return rows;
+      }
+    }
+    const sandbox = data.environment === "sandbox";
+    const [companies, contracts, requests] = await Promise.all([
+      read<BillingCompany>(() => db.from("organizations").select("id,name,status").order("id")),
+      read<BillingContract>(() =>
+        db
+          .from("subscriptions")
+          .select("organization_id,billing_status,billing_cycle,current_period_end,last_payment_at,status")
+          .not("organization_id", "is", null)
+          .order("id"),
+      ),
+      read<BillingRequest>(() =>
+        db
+          .from("billing_checkouts")
+          .select("organization_id,state,cycle,subscription_id,created_at")
+          .eq("environment", data.environment)
+          .order("organization_id"),
+      ),
+    ]);
+    const byOrg = new Map(contracts.map((c) => [c.organization_id, c]));
+    const checkouts = new Map(requests.map((c) => [c.organization_id, c]));
+    const history = new Map<string, BillingEvent[]>();
+    const ids = requests.flatMap((c) => (c.subscription_id ? [c.subscription_id] : []));
+    for (let i = 0; i < ids.length; i += 40) {
+      const events = await read<BillingEvent>(() =>
+        db
+          .from("billing_events")
+          .select("organization_id,event,processed_at,due_date,asaas_subscription_id")
+          .eq("provider", "asaas")
+          .in("asaas_subscription_id", ids.slice(i, i + 40))
+          .order("processed_at", { ascending: false })
+          .order("event_id"),
+      );
+      for (const event of events) {
+        if (checkouts.get(event.organization_id)?.subscription_id !== event.asaas_subscription_id) continue;
+        const items = history.get(event.organization_id) ?? [];
+        if (items.length < 12) items.push(event);
+        history.set(event.organization_id, items);
+      }
+    }
+    return companies
+      .filter((o) => !sandbox || checkouts.has(o.id))
+      .map((o) => {
+        const sub = byOrg.get(o.id),
+          c = checkouts.get(o.id),
+          events = history.get(o.id) ?? [];
+        const last = events.find((e) =>
+          [
+            "PAYMENT_OVERDUE",
+            "PAYMENT_RECEIVED",
+            "PAYMENT_CONFIRMED",
+            "SUBSCRIPTION_INACTIVATED",
+            "SUBSCRIPTION_DELETED",
+          ].includes(e.event),
+        );
+        let state = sandbox
+          ? last?.event.startsWith("SUBSCRIPTION_")
+            ? "cancelado"
+            : last?.event === "PAYMENT_OVERDUE"
+              ? "atrasado"
+              : last
+                ? "ativo"
+                : "pendente"
+          : (sub?.billing_status ??
+            (o.status === "suspended"
+              ? "suspenso"
+              : o.status === "cancelled" || sub?.status === "cancelado"
+                ? "cancelado"
+                : o.status === "trial"
+                  ? "teste"
+                  : "direto"));
+        if (c?.state === "review" || (c?.state === "linked" && !sandbox && !sub?.billing_status))
+          state = "revisao";
+        if (c?.state === "creating") state = "processando";
+        return {
+          id: o.id,
+          name: o.name,
+          state,
+          cycle: c?.cycle ?? sub?.billing_cycle ?? null,
+          viaAsaas: !!c || (!sandbox && !!sub?.billing_status),
+          created: c?.created_at ?? null,
+          periodEnd: sandbox ? null : (sub?.current_period_end ?? null),
+          paidAt: sandbox ? null : (sub?.last_payment_at ?? null),
+          events: events.map((e) => ({ event: e.event, at: e.processed_at, due: e.due_date })),
+        };
+      });
+  });

@@ -39,6 +39,7 @@ const TABS = [
   { to: "/admin/precos", label: "Preços e faixas" },
   { to: "/admin/simulador", label: "Simulador" },
   { to: "/admin/assinaturas", label: "Assinaturas" },
+  { to: "/admin/cobrancas", label: "Cobranças" },
   { to: "/admin/armazenamento", label: "Consumo e planos" },
 ];
 

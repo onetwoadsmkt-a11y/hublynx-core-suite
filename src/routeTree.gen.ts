@@ -41,6 +41,7 @@ import { Route as PortalEntrarRouteImport } from './routes/portal.entrar'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin.index'
 import { Route as AuthenticatedAdminArmazenamentoRouteImport } from './routes/_authenticated/admin.armazenamento'
 import { Route as AuthenticatedAdminAssinaturasRouteImport } from './routes/_authenticated/admin.assinaturas'
+import { Route as AuthenticatedAdminCobrancasRouteImport } from './routes/_authenticated/admin.cobrancas'
 import { Route as AuthenticatedAdminEmpresasRouteImport } from './routes/_authenticated/admin.empresas'
 import { Route as AuthenticatedAdminPrecosRouteImport } from './routes/_authenticated/admin.precos'
 import { Route as AuthenticatedAdminSimuladorRouteImport } from './routes/_authenticated/admin.simulador'
@@ -241,6 +242,12 @@ const AuthenticatedAdminAssinaturasRoute =
   AuthenticatedAdminAssinaturasRouteImport.update({
     id: '/assinaturas',
     path: '/assinaturas',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminCobrancasRoute =
+  AuthenticatedAdminCobrancasRouteImport.update({
+    id: '/cobrancas',
+    path: '/cobrancas',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminEmpresasRoute =
@@ -481,6 +488,7 @@ export interface FileRoutesByFullPath {
   '/portal/': typeof PortalIndexRoute
   '/admin/armazenamento': typeof AuthenticatedAdminArmazenamentoRoute
   '/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
+  '/admin/cobrancas': typeof AuthenticatedAdminCobrancasRoute
   '/admin/empresas': typeof AuthenticatedAdminEmpresasRoute
   '/admin/precos': typeof AuthenticatedAdminPrecosRoute
   '/admin/simulador': typeof AuthenticatedAdminSimuladorRoute
@@ -547,6 +555,7 @@ export interface FileRoutesByTo {
   '/portal': typeof PortalIndexRoute
   '/admin/armazenamento': typeof AuthenticatedAdminArmazenamentoRoute
   '/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
+  '/admin/cobrancas': typeof AuthenticatedAdminCobrancasRoute
   '/admin/empresas': typeof AuthenticatedAdminEmpresasRoute
   '/admin/precos': typeof AuthenticatedAdminPrecosRoute
   '/admin/simulador': typeof AuthenticatedAdminSimuladorRoute
@@ -618,6 +627,7 @@ export interface FileRoutesById {
   '/portal/': typeof PortalIndexRoute
   '/_authenticated/admin/armazenamento': typeof AuthenticatedAdminArmazenamentoRoute
   '/_authenticated/admin/assinaturas': typeof AuthenticatedAdminAssinaturasRoute
+  '/_authenticated/admin/cobrancas': typeof AuthenticatedAdminCobrancasRoute
   '/_authenticated/admin/empresas': typeof AuthenticatedAdminEmpresasRoute
   '/_authenticated/admin/precos': typeof AuthenticatedAdminPrecosRoute
   '/_authenticated/admin/simulador': typeof AuthenticatedAdminSimuladorRoute
@@ -689,6 +699,7 @@ export interface FileRouteTypes {
     | '/portal/'
     | '/admin/armazenamento'
     | '/admin/assinaturas'
+    | '/admin/cobrancas'
     | '/admin/empresas'
     | '/admin/precos'
     | '/admin/simulador'
@@ -755,6 +766,7 @@ export interface FileRouteTypes {
     | '/portal'
     | '/admin/armazenamento'
     | '/admin/assinaturas'
+    | '/admin/cobrancas'
     | '/admin/empresas'
     | '/admin/precos'
     | '/admin/simulador'
@@ -825,6 +837,7 @@ export interface FileRouteTypes {
     | '/portal/'
     | '/_authenticated/admin/armazenamento'
     | '/_authenticated/admin/assinaturas'
+    | '/_authenticated/admin/cobrancas'
     | '/_authenticated/admin/empresas'
     | '/_authenticated/admin/precos'
     | '/_authenticated/admin/simulador'
@@ -1113,6 +1126,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminAssinaturasRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/cobrancas': {
+      id: '/_authenticated/admin/cobrancas'
+      path: '/cobrancas'
+      fullPath: '/admin/cobrancas'
+      preLoaderRoute: typeof AuthenticatedAdminCobrancasRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/empresas': {
       id: '/_authenticated/admin/empresas'
       path: '/empresas'
@@ -1371,6 +1391,7 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminArmazenamentoRoute: typeof AuthenticatedAdminArmazenamentoRoute
   AuthenticatedAdminAssinaturasRoute: typeof AuthenticatedAdminAssinaturasRoute
+  AuthenticatedAdminCobrancasRoute: typeof AuthenticatedAdminCobrancasRoute
   AuthenticatedAdminEmpresasRoute: typeof AuthenticatedAdminEmpresasRoute
   AuthenticatedAdminPrecosRoute: typeof AuthenticatedAdminPrecosRoute
   AuthenticatedAdminSimuladorRoute: typeof AuthenticatedAdminSimuladorRoute
@@ -1381,6 +1402,7 @@ interface AuthenticatedAdminRouteChildren {
 const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminArmazenamentoRoute: AuthenticatedAdminArmazenamentoRoute,
   AuthenticatedAdminAssinaturasRoute: AuthenticatedAdminAssinaturasRoute,
+  AuthenticatedAdminCobrancasRoute: AuthenticatedAdminCobrancasRoute,
   AuthenticatedAdminEmpresasRoute: AuthenticatedAdminEmpresasRoute,
   AuthenticatedAdminPrecosRoute: AuthenticatedAdminPrecosRoute,
   AuthenticatedAdminSimuladorRoute: AuthenticatedAdminSimuladorRoute,
