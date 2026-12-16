@@ -782,17 +782,10 @@ export function CoreAIWindow({
                   )}
                   {t.question}
                 </p>
-                <div className="mr-auto w-fit max-w-[96%] rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-4 py-3 shadow-sm">
+                <div className={"mr-auto min-w-0 max-w-[96%] rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-4 py-3 shadow-sm " + ("radar" in t && t.radar ? "w-full" : "w-fit")}>
                   <div className="mb-1 flex items-center gap-1 text-xs font-bold text-emerald-700">
                     <Sparkles size={14} />
                     Core AI
-                    {t.radar?.itens.map((item) => (
-                      <button key={item.id} type="button" onClick={() => openLeadCard(item.id)}
-                        className="my-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-left text-sm hover:bg-slate-50">
-                        <strong>{item.nome}</strong><br />
-                        {radarReasons[item.motivo]} · {item.funil} · {item.etapa}
-                      </button>
-                    ))}
                     {t.answer && i < turns.length && (
                       <button
                         type="button"
@@ -808,6 +801,27 @@ export function CoreAIWindow({
                   {t.answer ? (
                     <>
                       <RespostaCoreAI texto={t.answer} turno={i} />
+                      {"radar" in t && !!t.radar?.itens.length && (
+                        <section aria-label="Leads para conferir" className="mt-3 min-w-0 space-y-2">
+                          <h3 className="text-sm font-semibold text-emerald-900">Leads para conferir</h3>
+                          <ul className="space-y-2">
+                            {t.radar.itens.map((item) => (
+                              <li key={item.id} className="min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => openLeadCard(item.id)}
+                                  className="block min-h-11 w-full min-w-0 rounded-lg border border-slate-200 px-3 py-2 text-left text-sm hover:bg-slate-50"
+                                >
+                                  <strong className="block break-words">{item.nome}</strong>
+                                  <span className="block break-words text-xs text-slate-600">
+                                    {radarReasons[item.motivo]} · {item.funil} · {item.etapa}
+                                  </span>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </section>
+                      )}
                       {"ajuda" in t && t.ajuda && <AjudaCoreAI achados={t.ajuda} />}
                       {"projetos" in t && t.projetos && <ListaProjetos linhas={t.projetos} />}
                       {"tarefas" in t && t.tarefas && <ListaTarefas linhas={t.tarefas} />}
