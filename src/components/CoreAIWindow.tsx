@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { partesDaResposta } from "./core-ai/grafico";
 import { combinar, continuaLista, filtrosDaPergunta, pedeLista, resumoLista, type Catalogo, type FiltrosLista, type LeadLinha } from "./core-ai/lista";
+import { pedeRadar, radarReasons, resumoRadar, type Radar } from "./core-ai/radar";
+import { openLeadCard } from "@/components/pipeline/LeadCardHost";
 import { ListaLeads } from "./core-ai/ListaLeads";
 import { pedeAjuda, type AjudaAchado } from "./core-ai/ajuda";
 import { AjudaCoreAI } from "./core-ai/AjudaCoreAI";
@@ -58,7 +60,7 @@ const detail = (lead: Lead) =>
   ]
     .filter(Boolean)
     .join(" · ");
-type Entry = Turn & { lead?: Lead | null; second?: Lead; modulo?: string | null; filtroOp?: string; lista?: { filtros: FiltrosLista; linhas: LeadLinha[] }; ajuda?: AjudaAchado[]; projetos?: ProjetoLinha[]; tarefas?: TarefaLinha[] };
+type Entry = Turn & { radar?: Radar; lead?: Lead | null; second?: Lead; modulo?: string | null; filtroOp?: string; lista?: { filtros: FiltrosLista; linhas: LeadLinha[] }; ajuda?: AjudaAchado[]; projetos?: ProjetoLinha[]; tarefas?: TarefaLinha[] };
 type Choice = {
   message: string;
   terms: string[];
@@ -75,6 +77,7 @@ export type RequestChat = {
   /** 16/12/2026: a IA escolhe a ferramenta (roteador) */
   planejar?: boolean;
   estado?: EstadoChat;
+  esquecer_contexto?: boolean;
 };
 /** O que está na tela do chat agora (sem nomes de leads): ajuda a IA a entender "esses", "desses". */
 export type EstadoChat = {
@@ -103,6 +106,7 @@ type Adapter = {
   avaliar?: (a: Avaliacao) => Promise<void>;
   /** listas de projetos e tarefas (sem IA) */
   operacao?: (pedido: PedidoOperacao) => Promise<{ texto: string; projetos?: ProjetoLinha[]; tarefas?: TarefaLinha[] }>;
+  radar?: () => Promise<Radar>;
   subtitle?: string;
 };
 export function CoreAIWindow({
@@ -113,11 +117,13 @@ export function CoreAIWindow({
   ajuda,
   operacao,
   avaliar,
+  radar,
   subtitle = "Assistente comercial",
 }: Adapter) {
   const catalogoCache = useRef<Catalogo | null>(null);
   // roteador da IA: null = ainda não sabemos se a função publicada tem; false = versão antiga (usa as regras locais)
   const roteador = useRef<boolean | null>(null);
+  const cleanStart = useRef(false);
   const [large, setLarge] = useState(false);
   const [turns, setTurns] = useState<Entry[]>([]);
   const [choice, setChoice] = useState<Choice | null>(null);
@@ -243,8 +249,10 @@ export function CoreAIWindow({
         question: message,
         planejar: true,
         estado: estadoAtual(),
-        turns: turns.slice(-10).map(({ question, answer }) => ({ question, answer })),
+        esquecer_contexto: cleanStart.current,
+        turns: turns.filter((t) => (t.lead?.id ?? null) === (selected?.id ?? null)).slice(-10).map(({ question, answer }) => ({ question, answer })),
       });
+      cleanStart.current = false;
       if (!r.roteador && !r.plano) {
         // função publicada ainda é a antiga: mostra a resposta e passa a usar as regras locais
         roteador.current = false;
@@ -316,6 +324,23 @@ export function CoreAIWindow({
   ) {
     const message = value.trim();
     if (busy || !message || (!ready && !refs)) return;
+    if (radar && !refs && !resolved.length && pedeRadar(message)) {
+      setBusy(true);
+      setPending(message);
+      setError("");
+      setQuestion("");
+      try {
+        const result = await radar();
+        setTurns((prev) => [...prev, { question: message, answer: resumoRadar(result), radar: result, modulo: "pipeline" }].slice(-30));
+      } catch (e) {
+        setQuestion(message);
+        setError(e instanceof Error ? e.message : "Radar indisponível. Não foi possível conferir as filas.");
+      } finally {
+        setPending("");
+        setBusy(false);
+      }
+      return;
+    }
     // 16/12/2026: a IA lê a pergunta + conversa + estado e escolhe a ferramenta (roteador)
     if (!refs && !resolved.length && roteador.current !== false) {
       if (await rotear(message)) return;
@@ -510,6 +535,7 @@ export function CoreAIWindow({
               aria-label="Nova conversa"
               disabled={busy}
               onClick={() => {
+                cleanStart.current = true;
                 setTurns([]);
                 edit("");
                 setExpanded(false);
@@ -714,6 +740,7 @@ export function CoreAIWindow({
                     ? "Qual é o próximo passo para este lead?"
                     : "Busque o lead ",
                   ...(selected ? [] : ["Faça uma varredura geral do comercial", "Quais projetos estão em andamento?", "Quais tarefas estão atrasadas?"]),
+                  ...(radar ? ["Radar de Atendimento"] : []),
                   ...(listar ? ["Quais são os leads mais quentes?"] : []),
                   ...(ajuda ? ["Como faço para exportar os leads do pipeline?"] : []),
                 ].map((h) => (
@@ -759,6 +786,13 @@ export function CoreAIWindow({
                   <div className="mb-1 flex items-center gap-1 text-xs font-bold text-emerald-700">
                     <Sparkles size={14} />
                     Core AI
+                    {t.radar?.itens.map((item) => (
+                      <button key={item.id} type="button" onClick={() => openLeadCard(item.id)}
+                        className="my-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-left text-sm hover:bg-slate-50">
+                        <strong>{item.nome}</strong><br />
+                        {radarReasons[item.motivo]} · {item.funil} · {item.etapa}
+                      </button>
+                    ))}
                     {t.answer && i < turns.length && (
                       <button
                         type="button"

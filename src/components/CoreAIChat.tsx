@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { coreAiErrorMessage } from "@/lib/ai/ai-error";
 import { CoreAIWindow, type RequestChat, type RespostaChat } from "./CoreAIWindow";
 import type { Catalogo, FiltrosLista, LeadLinha } from "./core-ai/lista";
+import type { Radar } from "./core-ai/radar";
 import type { Avaliacao } from "./core-ai/AvaliarResposta";
 import { fetchAllRows } from "@/lib/supabase-paging";
 import {
@@ -38,6 +39,12 @@ export function CoreAIChat() {
       throw new Error("Não foi possível buscar os leads. Tente novamente.");
     }
     return (data ?? []).map((r: LeadLinha) => ({ ...r, valor: r.valor == null ? null : Number(r.valor), pontuacao: r.pontuacao == null ? null : Number(r.pontuacao), total: Number(r.total) }));
+  }
+  async function radar(): Promise<Radar> {
+    const { data, error } = await (supabase as any).rpc("core_ai_attention_radar", { p_org: org });
+    if (error || !data)
+      throw new Error("Não foi possível consultar o Radar de Atendimento. Nenhum total foi confirmado.");
+    return data as Radar;
   }
   async function catalogo(): Promise<Catalogo> {
     const { data } = await (supabase as any).rpc("core_ai_list_catalog", { p_org: org });
@@ -93,6 +100,6 @@ export function CoreAIChat() {
     if (error) throw new Error(error.message);
   }
   return (
-    <CoreAIWindow key={org} ask={ask} search={search} listar={listar} catalogo={catalogo} ajuda={ajuda} operacao={operacao} avaliar={avaliar} />
+    <CoreAIWindow key={org} ask={ask} search={search} listar={listar} catalogo={catalogo} ajuda={ajuda} operacao={operacao} avaliar={avaliar} radar={radar} />
   );
 }

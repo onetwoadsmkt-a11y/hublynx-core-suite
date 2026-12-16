@@ -1,5 +1,7 @@
 import { generate, generateJson, cleanChat, context } from "./engine.ts";
 import { INSTRUCAO_ROTEADOR, blocosDoModulo, validarPlano, type Plano } from "./router.ts";
+import { appendMemory, memoryTurns, MEMORY_MAX_AGE_MS } from "./memory.ts";
+import { asksForClosedMonth } from "./period-range.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 const org = "bb176c8f-59db-4d67-89ba-9ef29767ae29";
 const cors = {
@@ -34,7 +36,8 @@ Deno.serve(async (req) => {
       compare_id,
       mode: requested,
       question,
-      turns,
+      turns: receivedTurns,
+      esquecer_contexto,
       planejar,
       estado,
     } = await req.json();
@@ -73,6 +76,42 @@ Deno.serve(async (req) => {
       );
     let success = false;
     try {
+      let memoryScope: string | null = unified && compare_id == null && lead_id == null ? "workspace" : null;
+      if (unified && compare_id == null && typeof lead_id === "string" && /^[0-9a-f-]{36}$/i.test(lead_id)) {
+        // Read via caller's CRM permissions before retrieving private context.
+        const { data: visible } = await db.from("leads")
+          .select("id,stage_id").eq("organization_id", org).eq("id", lead_id).maybeSingle();
+        if (visible) {
+          const { data: currentStage } = await db.from("pipeline_stages")
+            .select("pipeline_id").eq("organization_id", org).eq("id", visible.stage_id).maybeSingle();
+          if (currentStage && ["6c8c2e79-48fc-408e-8a1d-80975663da75","43a68719-131b-46aa-8e9a-2cd6d0633379"].includes(currentStage.pipeline_id))
+            memoryScope = lead_id;
+        }
+      }
+      const ownMemory = () => admin.from("core_ai_chat_memory");
+      let saved: unknown = null;
+      if (memoryScope && esquecer_contexto === true) {
+        const { error } = await ownMemory().delete().eq("organization_id", org)
+          .eq("user_id", user.id).eq("scope_key", memoryScope);
+        if (error && error.code !== "PGRST205" && error.code !== "42P01")
+          return reply({ error: "Não consegui limpar o contexto anterior. Tente novamente." }, 503);
+      } else if (memoryScope && !context(receivedTurns).length) {
+        const { data } = await ownMemory().select("turns").eq("organization_id", org)
+          .eq("user_id", user.id).eq("scope_key", memoryScope)
+          .gte("updated_at", new Date(Date.now() - MEMORY_MAX_AGE_MS).toISOString()).maybeSingle();
+        saved = data?.turns ?? null;
+      }
+      const turns = memoryTurns(saved, esquecer_contexto === true ? [] : receivedTurns);
+      async function remember(question: string, response: string) {
+        if (!memoryScope) return;
+        const { error } = await ownMemory().upsert({
+          organization_id: org, user_id: user.id, scope_key: memoryScope,
+          lead_id: memoryScope === "workspace" ? null : memoryScope,
+          turns: appendMemory(turns, question, response), updated_at: new Date().toISOString(),
+        }, { onConflict: "organization_id,user_id,scope_key" });
+        // The answer is still useful if the optional context table is not available yet.
+        if (error) console.warn("Core AI memory write unavailable", error.code);
+      }
       // 16/12/2026: roteador — a IA escolhe a ferramenta antes de responder
       let plano: Plano | null = null;
       let glossario: { termo: string; significado: string }[] = [];
@@ -157,10 +196,15 @@ Deno.serve(async (req) => {
         if (/\bano\b/i.test(q)) return 365;
         return 90;
       };
+      const closedMonth = asksForClosedMonth(perguntaEntendida ?? pergunta) || asksForClosedMonth(pergunta);
       let periodo = null;
       if ((unified || mode === "kanban") && blocos.periodo) {
-        const { data, error } = await db.rpc("core_ai_period_snapshot", { p_dias: diasPergunta(pergunta) });
-        if (!error && data) periodo = data;
+        const result = closedMonth
+          ? await db.rpc("core_ai_period_snapshot_range", { p_dias: 30, p_ultimo_mes: true })
+          : await db.rpc("core_ai_period_snapshot", { p_dias: diasPergunta(perguntaEntendida ?? pergunta) });
+        if (closedMonth && (result.error || !result.data))
+          return reply({ error: "Não foi possível consultar o mês calendário anterior. Nenhum resultado foi estimado." }, 503);
+        if (!result.error && result.data) periodo = result.data;
       }
       // 15/12/2026: base de conhecimento de ponta a ponta (migração 49): todos os leads do Kanban,
       // respostas dos formulários, tarefas, anotações, origens, responsáveis — só números, sem dados pessoais
@@ -222,6 +266,7 @@ Deno.serve(async (req) => {
           "Você é o Core AI da ValeSafe Expansão. " +
           guide +
           foco +
+          (closedMonth && periodo ? " A pergunta usa o mês calendário anterior fechado em Brasília. Para contagens do período use apenas periodo, com suas datas. Totais de abertos e tarefas vencidas marcados como agora são indicadores atuais, não do mês anterior. A conversão da coorte de novos leads é a situação atual dessa coorte." : "") +
           " Para dados individuais de um lead, diga para escrever o nome dele no chat (ex.: \"analise o lead Fulano\") ou usar Buscar lead.";
         const analysis = await generate(key, instruction, {
           hoje: new Date().toISOString(),
@@ -235,6 +280,7 @@ Deno.serve(async (req) => {
           baseEmpresa,
           operacao,
         }, tamanho);
+        if (memoryScope === "workspace") await remember(perguntaEntendida ?? pergunta, analysis);
         success = true;
         return reply({ analysis, roteador: planejar === true, modulo: plano?.modulo ?? null });
       }
@@ -676,6 +722,7 @@ Deno.serve(async (req) => {
         input,
         tamanho,
       );
+      if (memoryScope !== "workspace") await remember(clean(pergunta, 700), clean(analysis, 700));
       success = true;
       return reply({
         roteador: planejar === true,
