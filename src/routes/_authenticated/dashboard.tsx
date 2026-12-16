@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { CheckSquare, FolderKanban, Calendar as CalIcon, Users, Plus } from "lucide-react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { SalesDashboard } from "@/components/dashboard/SalesDashboard";
 import { useOrgAccess } from "@/hooks/useOrgAccess";
@@ -140,11 +141,15 @@ function Dashboard() {
 
   const completeMut = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("tasks")
-        .update({ status: "concluido", completed_at: new Date().toISOString() }).eq("id", id);
-      if (error) throw error;
+      const { data: rows, error } = await supabase.from("tasks")
+        .update({ status: "concluido", completed_at: new Date().toISOString() }).eq("id", id).select("id");
+      if (error) throw new Error(error.message);
+      // RLS recusa sem erro: nenhuma linha volta quando a pessoa não pode concluir a tarefa
+      if (!rows?.length) throw new Error("Você só pode concluir as tarefas que são suas neste projeto. Peça ao responsável ou ao gestor do projeto.");
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["dashboard-data"] }); qc.invalidateQueries({ queryKey: ["tasks"] }); qc.invalidateQueries({ queryKey: ["agenda"] }); },
+    onError: (e: Error) => { toast.error(e.message || "Não foi possível concluir a tarefa."); },
+    onSuccess: () => {
+      toast.success("Tarefa concluída"); qc.invalidateQueries({ queryKey: ["dashboard-data"] }); qc.invalidateQueries({ queryKey: ["tasks"] }); qc.invalidateQueries({ queryKey: ["agenda"] }); },
   });
 
   const k = data?.kpi;
@@ -215,6 +220,8 @@ function Dashboard() {
                   t.priority === "alta" || t.priority === "critica" ? "bg-destructive" :
                   t.priority === "media" ? "bg-warning" : "bg-success"}`} />
                 <Checkbox checked={t.status === "concluido"}
+                  disabled={completeMut.isPending && completeMut.variables === t.id}
+                  aria-label={"Concluir " + t.title}
                   onCheckedChange={() => completeMut.mutate(t.id)} />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium truncate">{t.title}</p>
