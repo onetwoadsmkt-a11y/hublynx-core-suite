@@ -538,6 +538,7 @@ export function CoreAIWindow({
                     : "Busque o lead ",
                   "Onde há mais ações vencidas no Kanban?",
                   ...(listar ? ["Quais leads quentes estão sem próxima ação?"] : []),
+                  ...(selected ? [] : ["Faça uma varredura geral do comercial"]),
                 ].map((h) => (
                   <button
                     type="button"
@@ -704,7 +705,7 @@ export function CoreAIWindow({
               </button>
             </div>
             <p className="mt-2 text-center text-[11px] text-slate-500">
-              Até 1.000 tokens por resposta · Histórico nesta sessão
+              Lê toda a base do Core · Histórico nesta sessão
             </p>
           </form>
         </section>
