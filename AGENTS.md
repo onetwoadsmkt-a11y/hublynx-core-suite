@@ -345,3 +345,7 @@
 ## Core AI · verificação do Gemini (15/12/2026)
 - `analyze-lead` (código em `backend/core-ai/analyze-lead/index.ts`, publicada no Supabase do Core, fora do Lovable): usa o segredo `GEMINI_API_KEY`, lista os modelos (`/v1beta/models`) e usa um `gemini-*flash*` estável (lite primeiro, sem preview), até 2 tentativas (só troca em 404). Ainda é **só Valesafe**: empresa (`bb176c8f…`) e os 2 pipelines fixos no código, prompt de franquia ValeSafe e exige ICP em `core_ai_knowledge`. Para vender o Core AI a outras empresas, a função precisa ler a empresa do lead + módulo `core_ai`, e o prompt/base por empresa.
 - `coreAiErrorMessage` (`src/lib/ai/ai-error.ts`): LeadDrawer e CoreAIChat mostram o motivo real (sem chave, 429 de cota, chave recusada, funil não liberado, sem ICP, sessão, função não publicada).
+
+## Core AI: gráficos, PDF e período de 3 meses (15/12/2026)
+- Chat (`CoreAIWindow`): a IA pode devolver um bloco ```grafico {json}``` (barra/linha/pizza; `src/components/core-ai/grafico.ts`, testado) que vira gráfico recharts (`GraficoCoreAI`, tamanho fixo para o PDF). Botão PDF em cada resposta e ícone no topo exportam a resposta/conversa (`exportarPdf.ts`, jsPDF, gráficos convertidos de SVG para PNG).
+- `core-ai-chat` (backend/core-ai/core-ai-chat): período padrão de 3 meses até hoje (`diasPergunta`: N dias, N meses, hoje, semana, este mês, semestre, ano; máx. 365) → RPC `core_ai_period_snapshot(p_dias)` (`periodo.sql`, security invoker, só agregados dos 2 pipelines do piloto) entra no input como `periodo`; instrução com as regras do bloco de gráfico.

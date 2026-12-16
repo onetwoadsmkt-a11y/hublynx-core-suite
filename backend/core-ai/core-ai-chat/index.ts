@@ -98,8 +98,28 @@ Deno.serve(async (req) => {
             503,
           );
       }
+      // 15/12/2026: período de análise — padrão 3 meses para trás até hoje; a pergunta pode pedir outro
+      const diasPergunta = (q: string) => {
+        const d = q.match(/(\d{1,3})\s*dias?/i);
+        const m = q.match(/(\d{1,2})\s*m[eê]s(?:es)?/i);
+        if (d) return Math.min(365, Math.max(1, Number(d[1])));
+        if (m) return Math.min(365, Math.max(1, Number(m[1]) * 30));
+        if (/\bhoje\b/i.test(q)) return 1;
+        if (/\bsemana\b/i.test(q)) return 7;
+        if (/\b(?:este|esse|neste|nesse|no|último|ultimo)\s+m[eê]s\b/i.test(q)) return 30;
+        if (/\bsemestre\b/i.test(q)) return 180;
+        if (/\bano\b/i.test(q)) return 365;
+        return 90;
+      };
+      let periodo = null;
+      if (unified || mode === "kanban") {
+        const { data, error } = await db.rpc("core_ai_period_snapshot", { p_dias: diasPergunta(pergunta) });
+        if (!error && data) periodo = data;
+      }
+      const grafico =
+        " Gráficos: quando o usuário pedir gráfico, comparação, ranking, evolução ou distribuição, inclua UM bloco depois da resposta direta, exatamente assim: ```grafico\n{\"tipo\":\"barra\",\"titulo\":\"Leads novos por origem\",\"unidade\":\"qtd\",\"dados\":[{\"nome\":\"Meta\",\"valor\":40},{\"nome\":\"Google\",\"valor\":22}]}\n``` tipo = barra (comparar, ranking), linha (evolução por mês ou semana, em ordem de data) ou pizza (partes de um total, até 8). unidade = qtd, R$, %, h ou dias. valor só número, sem R$ e sem ponto de milhar. Nome curto como aparece na tela. No máximo 15 itens, do maior para o menor. Use só números de quadro ou periodo; nunca invente. O chat desenha o bloco e o usuário pode baixar em PDF.";
       const guide =
-        "Converse naturalmente sobre vendas, estratégias, objeções e assuntos gerais. Use o quadro apenas quando pertinente. Ele resume cartões abertos visíveis por funil e etapa. Sem próxima ação significa sem data e sem descrição. Ação vencida usa a data registrada. Contagens podem se sobrepor. Não deduza conversão, motivos ou tendências. Se o quadro estiver ausente e for necessário, avise que não foi possível consultá-lo. Nunca atribua os totais a um indivíduo.";
+        "Converse naturalmente sobre vendas, estratégias, objeções e assuntos gerais. Use o quadro apenas quando pertinente. Ele resume cartões abertos visíveis por funil e etapa. Sem próxima ação significa sem data e sem descrição. Ação vencida usa a data registrada. Contagens podem se sobrepor. Não deduza motivos; conversão e tendência só com os números de periodo. Se o quadro estiver ausente e for necessário, avise que não foi possível consultá-lo. Nunca atribua os totais a um indivíduo. periodo traz os números de um intervalo (periodo.periodo com de/até; padrão: 3 meses para trás até hoje): leads novos (total, por funil, origem, temperatura, mês e semana), ganhos (qtd e valor), perdidos por etapa, conversão dos leads novos, abertos agora por etapa, movimentações por tipo e mudanças de etapa por mês, e tarefas (criadas, concluídas, vencidas). Em perguntas de período, comece informando as datas (ex.: \"De 17/09/2026 a 15/12/2026\"), use só esses números e explique em uma linha como foram contados. Ganhos = convertidos em cliente ou em etapa de ganho no período." + grafico;
       if (mode !== "lead") {
         const instruction =
           "Você é o Core AI da ValeSafe Expansão. " +
@@ -110,6 +130,7 @@ Deno.serve(async (req) => {
           pergunta: cleanChat(pergunta),
           historico: context(turns),
           quadro: board,
+          periodo,
         });
         success = true;
         return reply({ analysis });
