@@ -21,7 +21,8 @@ export type FiltrosLista = {
   cidade?: string;
   estado?: string;
   valor_min?: number;
-  ordem?: "recentes" | "antigos" | "valor" | "parado" | "proxima_acao" | "nome";
+  pontuacao_min?: number;
+  ordem?: "recentes" | "antigos" | "valor" | "parado" | "proxima_acao" | "nome" | "quentes" | "pontuacao";
   limite?: number;
 };
 
@@ -45,6 +46,7 @@ export type LeadLinha = {
   proxima_acao_em: string | null;
   acao_vencida: boolean;
   dias_na_etapa: number | null;
+  pontuacao: number | null;
   total: number;
 };
 
@@ -67,8 +69,13 @@ export function pedeLista(texto: string): boolean {
   if (!q) return false;
   if (/\b(analise|analisar|estrategia|por que|porque|como (?:abordar|melhorar|fazer)|grafico|compare|comparar)\b/.test(q)) return false;
   if (/^(quero|me de|me da|traga|mostre|liste|lista)?\s*(os )?nomes?\.?!?$/.test(q)) return true;
+  if (RANKING.test(q) && SUJEITO.test(q)) return true;
   return LISTA.test(q) && SUJEITO.test(q);
 }
+
+/** "mais quentes", "melhores leads", "ranking", "maior pontuação": ordena pela classificação e pontuação. */
+const RANKING =
+  /\b(mais quentes?|mais qualificad[oa]s|melhores leads|melhores oportunidades|leads? prioritari[oa]s|prioridades?|ranking|top leads|maior(?:es)? (?:pontuac(?:ao|oes)|score|nota)|mais pontos)\b/;
 
 /** Pergunta curta que só continua a lista anterior ("quero nomes", "e os quentes?"). */
 export function continuaLista(texto: string): boolean {
@@ -121,6 +128,8 @@ export function filtrosDaPergunta(texto: string, catalogo: Catalogo = []): Filtr
   if (/ mornos? /.test(q)) temps.push("morno");
   if (/ frios? /.test(q)) temps.push("frio");
   if (/ (nutricao|nutrcao|em nutricao) /.test(q) && ![...etapaNorm].some((e) => e.includes("nutr"))) temps.push("nutricao");
+  // "mais quentes" é ranking (todas as classificações, da mais quente para a mais fria), não filtro
+  if (/ mais quentes? /.test(q) && !/ (so|somente|apenas) (os )?quentes /.test(q)) temps.splice(temps.indexOf("quente"), 1);
   if (temps.length) f.temperaturas = temps;
 
   // período de entrada
@@ -161,8 +170,14 @@ export function filtrosDaPergunta(texto: string, catalogo: Catalogo = []): Filtr
   const valor = q.match(/ (?:acima de|mais de|maior que|a partir de) r?\$? ?(\d{1,3}(?:[.\s]\d{3})*|\d+)(?: ?(mil|k))? /);
   if (valor && /valor|r\$|mil|reais/.test(q)) f.valor_min = Number(valor[1].replace(/[.\s]/g, "")) * (valor[2] ? 1000 : 1);
 
+  const pmin = q.match(/ (?:pontuacao|score|nota|pontos)(?: (?:acima|maior) (?:de|que)| minima de| a partir de| >=?)? (\d{1,3}) /)
+    ?? q.match(/ (?:acima|mais) de (\d{1,3}) (?:pontos|de pontuacao|de score) /);
+  if (pmin) f.pontuacao_min = Number(pmin[1]);
   // ordem e quantidade
-  if (/ (maior valor|maiores valores|mais valiosos|por valor) /.test(q)) f.ordem = "valor";
+  const ranking = RANKING.test(q.trim());
+  if (/ (maior(?:es)? (?:pontuac(?:ao|oes)|score|nota)|por pontuacao|por score) /.test(q)) f.ordem = "pontuacao";
+  else if (ranking) f.ordem = "quentes";
+  else if (/ (maior valor|maiores valores|mais valiosos|por valor) /.test(q)) f.ordem = "valor";
   else if (/ (mais antigos|antigos primeiro) /.test(q)) f.ordem = "antigos";
   else if (/ (parados ha mais tempo|mais tempo parados|mais parados) /.test(q)) f.ordem = "parado";
   else if (/ (ordem alfabetica|por nome|a-z) /.test(q)) f.ordem = "nome";
@@ -170,6 +185,7 @@ export function filtrosDaPergunta(texto: string, catalogo: Catalogo = []): Filtr
   else if (f.parado_dias) f.ordem = "parado";
   const top = q.match(/ (?:top|primeiros|primeiras|ultimos|ultimas) (\d{1,4}) /) ?? q.match(/ (\d{1,4}) (?:leads|clientes|contatos|nomes) /);
   if (top) f.limite = Math.min(2000, Number(top[1]));
+  else if (f.ordem === "quentes" || f.ordem === "pontuacao") f.limite = 50;
   return f;
 }
 
@@ -198,6 +214,9 @@ export function descreverFiltros(f: FiltrosLista): string {
   if (f.cidade) p.push("cidade " + f.cidade);
   if (f.estado) p.push(f.estado);
   if (f.valor_min) p.push("valor a partir de R$ " + f.valor_min.toLocaleString("pt-BR"));
+  if (f.pontuacao_min) p.push(`pontuação ${f.pontuacao_min}+`);
+  if (f.ordem === "quentes") p.push("do mais quente para o mais frio (classificação e depois pontuação)");
+  if (f.ordem === "pontuacao") p.push("da maior para a menor pontuação");
   return p.join(" · ");
 }
 

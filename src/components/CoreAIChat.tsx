@@ -29,7 +29,7 @@ export function CoreAIChat() {
         throw new Error("Lista de leads indisponível: rode a migração 48 no Supabase.");
       throw new Error("Não foi possível buscar os leads. Tente novamente.");
     }
-    return (data ?? []).map((r: LeadLinha) => ({ ...r, valor: r.valor == null ? null : Number(r.valor), total: Number(r.total) }));
+    return (data ?? []).map((r: LeadLinha) => ({ ...r, valor: r.valor == null ? null : Number(r.valor), pontuacao: r.pontuacao == null ? null : Number(r.pontuacao), total: Number(r.total) }));
   }
   async function catalogo(): Promise<Catalogo> {
     const { data } = await (supabase as any).rpc("core_ai_list_catalog", { p_org: org });

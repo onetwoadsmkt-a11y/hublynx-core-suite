@@ -537,7 +537,7 @@ export function CoreAIWindow({
                     ? "Qual é o próximo passo para este lead?"
                     : "Busque o lead ",
                   "Onde há mais ações vencidas no Kanban?",
-                  ...(listar ? ["Quais leads quentes estão sem próxima ação?"] : []),
+                  ...(listar ? ["Quais são os leads mais quentes?", "Quais leads quentes estão sem próxima ação?"] : []),
                   ...(selected ? [] : ["Faça uma varredura geral do comercial"]),
                 ].map((h) => (
                   <button

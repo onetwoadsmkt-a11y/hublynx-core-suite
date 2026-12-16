@@ -142,7 +142,7 @@ export async function exportarCoreAIPdf(turnos: Turno[], raiz: HTMLElement | nul
     }
     // lista de leads da resposta (até 500 linhas no PDF; a lista completa sai em Excel/CSV)
     if (t.lista?.linhas.length) {
-      const colunas: [string, number][] = [["Lead", 0.3], ["Etapa", 0.22], ["Class.", 0.1], ["Próxima ação", 0.38]];
+      const colunas: [string, number][] = [["Lead", 0.3], ["Etapa", 0.22], ["Class.", 0.14], ["Próxima ação", 0.34]];
       const cab = () => {
         novaPagina(7);
         pdf.setFont("helvetica", "bold");
@@ -158,7 +158,7 @@ export async function exportarCoreAIPdf(turnos: Turno[], raiz: HTMLElement | nul
       for (const l of t.lista.linhas.slice(0, 500)) {
         if (y + 4.4 > A - 14) { pdf.addPage(); y = M; cab(); }
         const prox = [l.acao_vencida ? "VENCIDA" : "", l.proxima_acao ?? "", l.proxima_acao_em ? new Date(l.proxima_acao_em).toLocaleDateString("pt-BR") : ""].filter(Boolean).join(" · ") || "sem próxima ação";
-        const cels = [l.nome, l.etapa ?? "", rotuloTemp(l.classificacao), prox];
+        const cels = [l.nome, l.etapa ?? "", [rotuloTemp(l.classificacao), l.pontuacao != null ? Math.round(l.pontuacao) + " pts" : ""].filter(Boolean).join(" "), prox];
         let x = M + 1;
         cels.forEach((v, k) => {
           const w = largura * colunas[k][1] - 2;

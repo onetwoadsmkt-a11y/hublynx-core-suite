@@ -44,6 +44,21 @@ describe("Core AI · lista de leads", () => {
     assert.equal(filtrosDaPergunta("leads perdidos de SP", cat).estado, "SP");
     assert.equal(filtrosDaPergunta("top 20 leads de maior valor", cat).limite, 20);
   });
+  it("mais quentes = ranking pela classificação e pontuação", () => {
+    assert.ok(pedeLista("leads mais quentes"));
+    assert.ok(pedeLista("quais são os leads mais quentes de acordo com a classificação?"));
+    const f = filtrosDaPergunta("quais são os leads mais quentes?", cat);
+    assert.equal(f.ordem, "quentes");
+    assert.equal(f.temperaturas, undefined);
+    assert.equal(f.limite, 50);
+    assert.equal(filtrosDaPergunta("top 10 leads mais quentes da reunião realizada", cat).limite, 10);
+    assert.deepEqual(filtrosDaPergunta("top 10 leads mais quentes da reunião realizada", cat).etapas, ["reunião realizada"]);
+    assert.deepEqual(filtrosDaPergunta("liste só os quentes mais quentes", cat).temperaturas, ["quente"]);
+    const p = filtrosDaPergunta("leads com pontuação acima de 70", cat);
+    assert.equal(p.pontuacao_min, 70);
+    assert.equal(filtrosDaPergunta("leads com maior pontuação", cat).ordem, "pontuacao");
+    assert.match(descreverFiltros(f), /do mais quente para o mais frio/);
+  });
   it("continuação reaproveita os filtros", () => {
     const antes = filtrosDaPergunta("leads em cof enviada", cat);
     assert.deepEqual(combinar(antes, filtrosDaPergunta("quero nomes", cat), true).etapas, ["cof enviada"]);

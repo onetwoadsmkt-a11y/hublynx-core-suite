@@ -29,6 +29,7 @@ export function linhasParaPlanilha(linhas: LeadLinha[]) {
     Etapa: l.etapa ?? "",
     Situação: l.situacao,
     Classificação: rotuloTemp(l.classificacao),
+    Pontuação: l.pontuacao ?? "",
     Origem: l.origem ?? "",
     Campanha: l.campanha ?? "",
     Valor: l.valor ?? "",
@@ -115,6 +116,11 @@ export function ListaLeads({ linhas, onAnalisar }: { linhas: LeadLinha[]; onAnal
                     <span>{l.etapa ?? "sem etapa"}</span>
                     {l.classificacao && (
                       <span className={"rounded px-1.5 py-px font-semibold " + (TEMP_COR[l.classificacao] ?? "bg-slate-100")}>{rotuloTemp(l.classificacao)}</span>
+                    )}
+                    {l.pontuacao != null && (
+                      <span className="rounded bg-emerald-50 px-1.5 py-px font-semibold text-emerald-800" title="Pontuação do lead scoring">
+                        {Math.round(l.pontuacao)} pts
+                      </span>
                     )}
                     {l.situacao !== "aberto" && <span className="rounded bg-slate-100 px-1.5 py-px">{l.situacao}</span>}
                     {l.dias_na_etapa != null && <span>· {l.dias_na_etapa} d na etapa</span>}
