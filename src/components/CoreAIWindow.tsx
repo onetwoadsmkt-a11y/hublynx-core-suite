@@ -1,6 +1,6 @@
 import { references } from "./leadLookup";
 import "./core-ai.css";
-import { useEffect, useState, useRef, useId } from "react";
+import { lazy, Suspense, useEffect, useState, useRef, useId } from "react";
 import {
   Sparkles,
   X,
@@ -12,8 +12,8 @@ import {
   FileDown,
 } from "lucide-react";
 import { partesDaResposta } from "./core-ai/grafico";
-import { GraficoCoreAI } from "./core-ai/GraficoCoreAI";
-import { exportarCoreAIPdf } from "./core-ai/exportarPdf";
+// gráficos (recharts) e PDF (jspdf) só carregam quando usados: o chat está em todas as telas
+const GraficoCoreAI = lazy(() => import("./core-ai/GraficoCoreAI").then((m) => ({ default: m.GraficoCoreAI })));
 
 // Resposta com **negrito** e gráficos (bloco ```grafico {json}```), igual ao Core AI do SafeLog
 function RespostaCoreAI({ texto, turno }: { texto: string; turno: number }) {
@@ -22,7 +22,9 @@ function RespostaCoreAI({ texto, turno }: { texto: string; turno: number }) {
     <>
       {partesDaResposta(texto).map((p, j) =>
         p.tipo === "grafico" ? (
-          <GraficoCoreAI key={j} g={p.grafico} id={turno + "-" + g++} />
+          <Suspense key={j} fallback={<div className="my-2 h-[230px] rounded-xl border border-slate-200 bg-white" />}>
+            <GraficoCoreAI g={p.grafico} id={turno + "-" + g++} />
+          </Suspense>
         ) : (
           <div key={j} className="whitespace-pre-wrap">
             {p.texto.split(/(\*\*[^*]+\*\*)/).map((v, k) =>
@@ -85,6 +87,7 @@ export function CoreAIWindow({
   async function exportar(indices?: number[]) {
     setExportando(true);
     try {
+      const { exportarCoreAIPdf } = await import("./core-ai/exportarPdf");
       await exportarCoreAIPdf(turns, scroll.current, indices);
     } finally {
       setExportando(false);
