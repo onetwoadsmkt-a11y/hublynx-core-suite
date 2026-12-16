@@ -9,7 +9,31 @@ import {
   Minimize2,
   Plus,
   ArrowUpRight,
+  FileDown,
 } from "lucide-react";
+import { partesDaResposta } from "./core-ai/grafico";
+import { GraficoCoreAI } from "./core-ai/GraficoCoreAI";
+import { exportarCoreAIPdf } from "./core-ai/exportarPdf";
+
+// Resposta com **negrito** e gráficos (bloco ```grafico {json}```), igual ao Core AI do SafeLog
+function RespostaCoreAI({ texto, turno }: { texto: string; turno: number }) {
+  let g = 0;
+  return (
+    <>
+      {partesDaResposta(texto).map((p, j) =>
+        p.tipo === "grafico" ? (
+          <GraficoCoreAI key={j} g={p.grafico} id={turno + "-" + g++} />
+        ) : (
+          <div key={j} className="whitespace-pre-wrap">
+            {p.texto.split(/(\*\*[^*]+\*\*)/).map((v, k) =>
+              k % 2 ? <strong key={k}>{v.slice(2, -2)}</strong> : v,
+            )}
+          </div>
+        ),
+      )}
+    </>
+  );
+}
 export type Lead = {
   id: string;
   name: string;
@@ -56,7 +80,16 @@ export function CoreAIWindow({
   const [pair, setPair] = useState<Lead>();
   const [looking, setLooking] = useState(false);
   const [pending, setPending] = useState("");
+  const [exportando, setExportando] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
+  async function exportar(indices?: number[]) {
+    setExportando(true);
+    try {
+      await exportarCoreAIPdf(turns, scroll.current, indices);
+    } finally {
+      setExportando(false);
+    }
+  }
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState("");
@@ -261,6 +294,16 @@ export function CoreAIWindow({
               }}
             >
               <Plus size={19} />
+            </button>
+            <button
+              type="button"
+              title="Exportar conversa em PDF"
+              aria-label="Exportar conversa em PDF"
+              disabled={busy || exportando || !turns.some((t) => t.answer)}
+              className="disabled:opacity-40"
+              onClick={() => exportar()}
+            >
+              <FileDown size={18} />
             </button>
             <button
               type="button"
@@ -490,22 +533,23 @@ export function CoreAIWindow({
                   <div className="mb-1 flex items-center gap-1 text-xs font-bold text-emerald-700">
                     <Sparkles size={14} />
                     Core AI
+                    {t.answer && i < turns.length && (
+                      <button
+                        type="button"
+                        title="Exportar esta resposta em PDF"
+                        disabled={exportando}
+                        onClick={() => exportar([i])}
+                        className="ml-auto flex items-center gap-1 rounded-md border border-emerald-200 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
+                      >
+                        <FileDown size={12} /> PDF
+                      </button>
+                    )}
                   </div>
-                  <div className="whitespace-pre-wrap">
-                    {t.answer
-                      ? t.answer
-                          .split(/(\*\*[^*]+\*\*)/)
-                          .map((v, j) =>
-                            j % 2 ? (
-                              <strong key={j}>{v.slice(2, -2)}</strong>
-                            ) : (
-                              v
-                            ),
-                          )
-                      : looking
-                        ? "Buscando no CRM…"
-                        : "Analisando…"}
-                  </div>
+                  {t.answer ? (
+                    <RespostaCoreAI texto={t.answer} turno={i} />
+                  ) : (
+                    <div>{looking ? "Buscando no CRM…" : "Analisando…"}</div>
+                  )}
                 </div>
               </div>
             ))}

@@ -1,0 +1,158 @@
+// 15/12/2026: exporta a conversa (ou uma resposta) do Core AI em PDF, com os gráficos desenhados no chat.
+import jsPDF from "jspdf";
+import { partesDaResposta } from "./grafico";
+
+type Turno = { question: string; answer: string };
+
+async function svgParaPng(svg: SVGSVGElement): Promise<{ url: string; w: number; h: number } | null> {
+  try {
+    const w = svg.width.baseVal.value || svg.clientWidth || 440;
+    const h = svg.height.baseVal.value || svg.clientHeight || 230;
+    const clone = svg.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", String(w));
+    clone.setAttribute("height", String(h));
+    clone.style.fontFamily = "Helvetica, Arial, sans-serif";
+    const texto = new XMLSerializer().serializeToString(clone);
+    const img = new Image();
+    const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(texto);
+    await new Promise<void>((ok, erro) => {
+      img.onload = () => ok();
+      img.onerror = () => erro(new Error("svg"));
+      img.src = src;
+    });
+    const escala = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = w * escala;
+    canvas.height = h * escala;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return { url: canvas.toDataURL("image/png"), w, h };
+  } catch {
+    return null;
+  }
+}
+
+// Legenda da pizza é HTML (não SVG): escreve no PDF a partir dos dados.
+function limpar(t: string) {
+  return t
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/[^\u0000-ÿ–—•…]/g, "") // jsPDF/helvetica: só Latin-1
+    .replace(/•/g, "-");
+}
+
+export async function exportarCoreAIPdf(turnos: Turno[], raiz: HTMLElement | null, indices?: number[]) {
+  const pdf = new jsPDF({ unit: "mm", format: "a4" });
+  const L = pdf.internal.pageSize.getWidth();
+  const A = pdf.internal.pageSize.getHeight();
+  const M = 14;
+  const largura = L - M * 2;
+  let y = M;
+
+  const novaPagina = (precisa: number) => {
+    if (y + precisa > A - 14) {
+      pdf.addPage();
+      y = M;
+    }
+  };
+
+  pdf.setFillColor(0, 68, 61);
+  pdf.rect(0, 0, L, 20, "F");
+  pdf.setTextColor(255, 255, 255);
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(14);
+  pdf.text("Hublynx · Core AI", M, 12.5);
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(9);
+  pdf.text(new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }), L - M, 12.5, { align: "right" });
+  y = 28;
+  pdf.setTextColor(16, 42, 52);
+
+  const lista = indices ?? turnos.map((_, i) => i);
+  for (const i of lista) {
+    const t = turnos[i];
+    if (!t?.answer) continue;
+    // Pergunta
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(10.5);
+    const pergunta = pdf.splitTextToSize("Pergunta: " + limpar(t.question), largura);
+    novaPagina(pergunta.length * 5 + 4);
+    pdf.setTextColor(0, 89, 77);
+    pdf.text(pergunta, M, y);
+    y += pergunta.length * 5 + 2;
+    pdf.setTextColor(16, 42, 52);
+
+    let g = 0;
+    for (const parte of partesDaResposta(t.answer)) {
+      if (parte.tipo === "texto") {
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(9.5);
+        for (const linha of pdf.splitTextToSize(limpar(parte.texto), largura) as string[]) {
+          novaPagina(5);
+          pdf.text(linha, M, y);
+          y += 4.4;
+        }
+        y += 2;
+        continue;
+      }
+      const fig = raiz?.querySelector<HTMLElement>(`[data-grafico="${i}-${g}"]`);
+      g++;
+      const svg = fig?.querySelector<SVGSVGElement>("svg.recharts-surface");
+      const png = svg ? await svgParaPng(svg) : null;
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(10);
+      if (!png) {
+        // sem o desenho na tela: tabela simples com os dados
+        novaPagina(8);
+        pdf.text(limpar(parte.grafico.titulo), M, y);
+        y += 5;
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(9);
+        for (const d of parte.grafico.dados) {
+          novaPagina(5);
+          pdf.text(limpar(d.nome), M + 2, y);
+          pdf.text(d.valor.toLocaleString("pt-BR"), L - M, y, { align: "right" });
+          y += 4.4;
+        }
+        y += 3;
+        continue;
+      }
+      const wMm = Math.min(largura, 150);
+      const hMm = (png.h / png.w) * wMm;
+      novaPagina(hMm + 10);
+      pdf.text(limpar(parte.grafico.titulo), M, y);
+      y += 3;
+      pdf.addImage(png.url, "PNG", M, y, wMm, hMm);
+      y += hMm + 2;
+      if (parte.grafico.tipo === "pizza") {
+        const total = parte.grafico.dados.reduce((s, d) => s + d.valor, 0) || 1;
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(8.5);
+        for (const d of parte.grafico.dados) {
+          novaPagina(4.5);
+          pdf.text(`${limpar(d.nome)}: ${d.valor.toLocaleString("pt-BR")} (${((d.valor / total) * 100).toFixed(0)}%)`, M + 2, y);
+          y += 4;
+        }
+      }
+      y += 4;
+    }
+    y += 3;
+    novaPagina(4);
+    pdf.setDrawColor(226, 232, 240);
+    pdf.line(M, y, L - M, y);
+    y += 6;
+  }
+
+  const paginas = pdf.getNumberOfPages();
+  for (let p = 1; p <= paginas; p++) {
+    pdf.setPage(p);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text(`Página ${p} de ${paginas} · Gerado pelo Core AI da Hublynx`, L / 2, A - 7, { align: "center" });
+  }
+  pdf.save(`core-ai-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.pdf`);
+}
