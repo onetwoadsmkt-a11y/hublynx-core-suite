@@ -123,6 +123,12 @@ Deno.serve(async (req) => {
         const { data, error } = await db.rpc("core_ai_knowledge_snapshot", { p_org: org });
         if (!error && data) baseCrm = data;
       }
+      // 15/12/2026: operação (migração 51): projetos, tarefas, agenda e atrasos, para analisar cada módulo
+      let operacao: Record<string, unknown> | null = null;
+      {
+        const { data, error } = await db.rpc("core_ai_operation_snapshot", { p_org: org });
+        if (!error && data) operacao = data;
+      }
       // ICP, processo comercial, instruções e campanhas cadastrados na base do Core AI (sem documentos longos)
       let baseEmpresa: Record<string, unknown> = {};
       {
@@ -144,14 +150,16 @@ Deno.serve(async (req) => {
         baseEmpresa = porCat;
       }
       const ampla =
-        /\b(vis[aã]o geral|varredura|panorama|diagn[oó]stico|ponta a ponta|completo|completa|relat[oó]rio|raio.?x|como est[aá] (?:a opera[cç][aã]o|o comercial|a empresa|o funil|as vendas)|resumo geral|an[aá]lise geral|tudo)\b/i.test(pergunta);
+        /\b(vis[aã]o geral|varredura|panorama|diagn[oó]stico|ponta a ponta|completo|completa|relat[oó]rio|raio.?x|como est[aá] (?:a opera[cç][aã]o|o comercial|a empresa|o funil|as vendas)|resumo geral|an[aá]lise geral|tudo|analis[ae]r?\s+(?:o |a |os |as )?(?:dashboard|painel|projetos?|tarefas?|agenda|pipeline|kanban|funil|equipe|atras))\b/i.test(pergunta);
       const tamanho = ampla ? { palavras: 550, tokens: 2400 } : { palavras: 300, tokens: 1400 };
       const grafico =
         " Gráficos: quando o usuário pedir gráfico, comparação, ranking, evolução ou distribuição, inclua UM bloco depois da resposta direta, exatamente assim: ```grafico\n{\"tipo\":\"barra\",\"titulo\":\"Leads novos por origem\",\"unidade\":\"qtd\",\"dados\":[{\"nome\":\"Meta\",\"valor\":40},{\"nome\":\"Google\",\"valor\":22}]}\n``` tipo = barra (comparar, ranking), linha (evolução por mês ou semana, em ordem de data) ou pizza (partes de um total, até 8). unidade = qtd, R$, %, h ou dias. valor só número, sem R$ e sem ponto de milhar. Nome curto como aparece na tela. No máximo 15 itens, do maior para o menor. Use só números de quadro ou periodo; nunca invente. O chat desenha o bloco e o usuário pode baixar em PDF.";
       const varredura =
         " baseCrm é a base de conhecimento da empresa inteira (todos os funis e leads, gerada agora; números agregados, sem dados pessoais): resumo (totais, conversão = ganhos ÷ (ganhos + perdidos), valores, dias médios até ganhar, abertos sem próxima ação, com ação vencida e sem contato há 15 dias), funil (abertos por etapa com valor, dias médios na etapa, ações vencidas, sem próxima ação e quentes), evolucao_mensal (12 meses: entradas, ganhos, perdidos), origens e campanhas (com ganhos, perdidos e conversão), classificacao × resultado, respostas_formulario (cada pergunta dos formulários/Kommo/Lead Pro com as respostas mais comuns, quantos ganharam, perderam e estão quentes — use para dizer qual perfil converte mais, com a quantidade de casos), primeiro_atendimento (mediana em horas até o primeiro registro da equipe), tarefas, anotacoes, responsaveis e cidades. baseEmpresa traz ICP, processo comercial, instruções e campanhas cadastrados. Em perguntas gerais faça a varredura de ponta a ponta: **Resumo**, **Funil e gargalos**, **Origem e campanhas**, **Perfil que converte** (respostas do formulário), **Execução da equipe** (tarefas, ações vencidas, primeiro atendimento, responsáveis) e **Prioridades da semana** (3 a 5 ações concretas). Cite os números de onde tirou. Não conclua com amostra pequena (menos de 10 casos): avise. Para nomes de leads, diga que basta pedir a lista no chat (ex.: \"quais leads quentes estão sem próxima ação?\").";
+      const modulos =
+        " operacao traz a operação de hoje (números de agora): projetos (total, por status, ativos, com atraso, prazo vencido, progresso médio e lista dos ativos com nome, status, progresso, prazo, dias para o prazo, etapa atual, gestor, tarefas abertas, atrasadas, atrasadas do cliente, que vencem hoje, concluídas em 7 dias e maior atraso), tarefas (abertas, atrasadas — de projeto, soltas e do cliente —, vencem hoje, próximos 7 dias, sem prazo, sem responsável, concluídas 7/30 dias, atraso mediano, por prioridade, por status, prioritárias atrasadas e por pessoa) e agenda_leads (agendamentos dos leads abertos, atrasados, hoje, 7 dias, sem data, concluídos, por tipo e por pessoa). Tarefa atrasada segue a regra do Core: com horário vence na hora; só com dia, a partir do dia seguinte. Quando pedirem para analisar uma parte do sistema, responda só dela, com **Situação agora**, **Pontos de atenção** e **O que fazer agora** (ações concretas, citando projeto ou pessoa quando os dados trouxerem): Dashboard ou Pipeline/Kanban/Funil → baseCrm e periodo; Projetos → operacao.projetos; Tarefas, tarefas atrasadas ou tarefas do projeto → operacao.tarefas e a lista de projetos; Agenda → operacao.agenda_leads mais operacao.tarefas (vencem hoje, próximos 7 dias); Equipe → tarefas.por_pessoa, agenda_leads.por_pessoa e responsaveis. Para dúvidas de como usar o sistema, diga que a Central de ajuda (menu Suporte) tem o passo a passo e que basta perguntar \"como faço…\" aqui no chat.";
       const guide =
-        "Converse naturalmente sobre vendas, estratégias, objeções e assuntos gerais. Use o quadro apenas quando pertinente. Ele resume cartões abertos visíveis por funil e etapa. Sem próxima ação significa sem data e sem descrição. Ação vencida usa a data registrada. Contagens podem se sobrepor. Não deduza motivos; conversão e tendência só com os números de periodo. Se o quadro estiver ausente e for necessário, avise que não foi possível consultá-lo. Nunca atribua os totais a um indivíduo. periodo traz os números de um intervalo (periodo.periodo com de/até; padrão: 3 meses para trás até hoje): leads novos (total, por funil, origem, temperatura, mês e semana), ganhos (qtd e valor), perdidos por etapa, conversão dos leads novos, abertos agora por etapa, movimentações por tipo e mudanças de etapa por mês, e tarefas (criadas, concluídas, vencidas). Em perguntas de período, comece informando as datas (ex.: \"De 17/09/2026 a 15/12/2026\"), use só esses números e explique em uma linha como foram contados. Ganhos = convertidos em cliente ou em etapa de ganho no período." + varredura + grafico;
+        "Converse naturalmente sobre vendas, estratégias, objeções e assuntos gerais. Use o quadro apenas quando pertinente. Ele resume cartões abertos visíveis por funil e etapa. Sem próxima ação significa sem data e sem descrição. Ação vencida usa a data registrada. Contagens podem se sobrepor. Não deduza motivos; conversão e tendência só com os números de periodo. Se o quadro estiver ausente e for necessário, avise que não foi possível consultá-lo. Nunca atribua os totais a um indivíduo. periodo traz os números de um intervalo (periodo.periodo com de/até; padrão: 3 meses para trás até hoje): leads novos (total, por funil, origem, temperatura, mês e semana), ganhos (qtd e valor), perdidos por etapa, conversão dos leads novos, abertos agora por etapa, movimentações por tipo e mudanças de etapa por mês, e tarefas (criadas, concluídas, vencidas). Em perguntas de período, comece informando as datas (ex.: \"De 17/09/2026 a 15/12/2026\"), use só esses números e explique em uma linha como foram contados. Ganhos = convertidos em cliente ou em etapa de ganho no período." + varredura + modulos + grafico;
       if (mode !== "lead") {
         const instruction =
           "Você é o Core AI da ValeSafe Expansão. " +
@@ -165,6 +173,7 @@ Deno.serve(async (req) => {
           periodo,
           baseCrm,
           baseEmpresa,
+          operacao,
         }, tamanho);
         success = true;
         return reply({ analysis });

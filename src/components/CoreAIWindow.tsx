@@ -14,6 +14,8 @@ import {
 import { partesDaResposta } from "./core-ai/grafico";
 import { combinar, continuaLista, filtrosDaPergunta, pedeLista, resumoLista, type Catalogo, type FiltrosLista, type LeadLinha } from "./core-ai/lista";
 import { ListaLeads } from "./core-ai/ListaLeads";
+import { pedeAjuda, type AjudaAchado } from "./core-ai/ajuda";
+import { AjudaCoreAI } from "./core-ai/AjudaCoreAI";
 // gráficos (recharts) e PDF (jspdf) só carregam quando usados: o chat está em todas as telas
 const GraficoCoreAI = lazy(() => import("./core-ai/GraficoCoreAI").then((m) => ({ default: m.GraficoCoreAI })));
 
@@ -53,7 +55,7 @@ const detail = (lead: Lead) =>
   ]
     .filter(Boolean)
     .join(" · ");
-type Entry = Turn & { lead?: Lead | null; second?: Lead; lista?: { filtros: FiltrosLista; linhas: LeadLinha[] } };
+type Entry = Turn & { lead?: Lead | null; second?: Lead; lista?: { filtros: FiltrosLista; linhas: LeadLinha[] }; ajuda?: AjudaAchado[] };
 type Choice = {
   message: string;
   terms: string[];
@@ -74,6 +76,8 @@ type Adapter = {
   /** listas de leads montadas pelo Core (sem IA) */
   listar?: (filtros: FiltrosLista) => Promise<LeadLinha[]>;
   catalogo?: () => Promise<Catalogo>;
+  /** guias da Central de ajuda para dúvidas de uso (sem IA) */
+  ajuda?: (pergunta: string) => Promise<AjudaAchado[]>;
   subtitle?: string;
 };
 export function CoreAIWindow({
@@ -81,6 +85,7 @@ export function CoreAIWindow({
   search,
   listar,
   catalogo,
+  ajuda,
   subtitle = "Assistente comercial",
 }: Adapter) {
   const catalogoCache = useRef<Catalogo | null>(null);
@@ -170,7 +175,7 @@ export function CoreAIWindow({
     if (!open || !scroll.current || !(turns.length || pending || error || choice)) return;
     // lista longa: mostra o começo da resposta (resumo + primeiros leads), não o fim da lista
     const ultimo = turns[turns.length - 1];
-    if (!pending && !error && !choice && ultimo?.lista?.linhas.length) {
+    if (!pending && !error && !choice && (ultimo?.lista?.linhas.length || ultimo?.ajuda?.length)) {
       const el = scroll.current.querySelector<HTMLElement>(`[data-turno="${turns.length - 1}"]`);
       if (el) {
         scroll.current.scrollTop = el.offsetTop - scroll.current.offsetTop - 8;
@@ -191,6 +196,32 @@ export function CoreAIWindow({
   ) {
     const message = value.trim();
     if (busy || !message || (!ready && !refs)) return;
+    // dúvida de uso ("como faço…"): responde com a Central de ajuda, sem IA
+    if (ajuda && !refs && pedeAjuda(message)) {
+      setBusy(true);
+      setPending(message);
+      setError("");
+      setQuestion("");
+      let achados: AjudaAchado[] = [];
+      try {
+        achados = await ajuda(message);
+      } catch {
+        achados = [];
+      }
+      if (achados.length) {
+        const nomes = achados.map((a) => "“" + a.artigo.title + "”").join(", ");
+        setTurns((prev) =>
+          [...prev, { question: message, answer: `Na **Central de ajuda** encontrei: ${nomes}. O passo a passo está abaixo (não gasta análise do Core AI).`, ajuda: achados }].slice(-30),
+        );
+        setPending("");
+        setBusy(false);
+        requestAnimationFrame(() => textarea.current?.focus());
+        return;
+      }
+      setPending("");
+      setBusy(false);
+      // sem guia parecido: segue para a IA responder
+    }
     // lista de leads: o próprio Core busca no banco (nomes e contatos não vão para a IA)
     const ultimaLista = [...turns].reverse().find((t) => t.lista)?.lista;
     if (listar && !refs && (pedeLista(message) || (ultimaLista && continuaLista(message)))) {
@@ -530,15 +561,15 @@ export function CoreAIWindow({
                 <p className="mb-4 mt-1 text-sm text-slate-600">
                   {selected
                     ? "Pergunte sobre este lead, o Kanban ou sua estratégia comercial."
-                    : "Peça uma análise pelo nome, telefone ou e-mail, compare dois leads, consulte o Kanban ou peça listas (ex.: “quais leads estão em reunião realizada?”)."}
+                    : "Analise qualquer parte do Core (Dashboard, Pipeline, Projetos, Tarefas, Agenda), peça listas de leads, analise um lead pelo nome ou tire dúvidas de uso (“como faço…”)."}
                 </p>
                 {[
                   selected
                     ? "Qual é o próximo passo para este lead?"
                     : "Busque o lead ",
-                  "Onde há mais ações vencidas no Kanban?",
-                  ...(listar ? ["Quais são os leads mais quentes?", "Quais leads quentes estão sem próxima ação?"] : []),
-                  ...(selected ? [] : ["Faça uma varredura geral do comercial"]),
+                  ...(selected ? [] : ["Faça uma varredura geral do comercial", "Analise os projetos e as tarefas atrasadas"]),
+                  ...(listar ? ["Quais são os leads mais quentes?"] : []),
+                  ...(ajuda ? ["Como faço para exportar os leads do pipeline?"] : []),
                 ].map((h) => (
                   <button
                     type="button"
@@ -597,6 +628,7 @@ export function CoreAIWindow({
                   {t.answer ? (
                     <>
                       <RespostaCoreAI texto={t.answer} turno={i} />
+                      {"ajuda" in t && t.ajuda && <AjudaCoreAI achados={t.ajuda} />}
                       {"lista" in t && t.lista && (
                         <ListaLeads
                           linhas={t.lista.linhas}

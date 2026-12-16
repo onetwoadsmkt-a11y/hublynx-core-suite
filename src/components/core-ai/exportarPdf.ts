@@ -3,7 +3,7 @@ import jsPDF from "jspdf";
 import { partesDaResposta } from "./grafico";
 import { rotuloTemp, type LeadLinha } from "./lista";
 
-type Turno = { question: string; answer: string; lista?: { linhas: LeadLinha[] } };
+type Turno = { question: string; answer: string; lista?: { linhas: LeadLinha[] }; ajuda?: { tema: string; artigo: { title: string; steps: { title: string; text: string }[] } }[] };
 
 async function svgParaPng(svg: SVGSVGElement): Promise<{ url: string; w: number; h: number } | null> {
   try {
@@ -139,6 +139,24 @@ export async function exportarCoreAIPdf(turnos: Turno[], raiz: HTMLElement | nul
         }
       }
       y += 4;
+    }
+    // guias da Central de ajuda da resposta
+    for (const g of t.ajuda ?? []) {
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(10);
+      novaPagina(7);
+      pdf.text(limpar(g.artigo.title + " (" + g.tema + ")"), M, y);
+      y += 5;
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9.5);
+      g.artigo.steps.forEach((s, k) => {
+        for (const linha of pdf.splitTextToSize(limpar(`${k + 1}. ${s.title}. ${s.text}`), largura - 3) as string[]) {
+          novaPagina(5);
+          pdf.text(linha, M + 2, y);
+          y += 4.4;
+        }
+      });
+      y += 3;
     }
     // lista de leads da resposta (até 500 linhas no PDF; a lista completa sai em Excel/CSV)
     if (t.lista?.linhas.length) {

@@ -583,6 +583,24 @@ export const HELP_CATEGORIES: HelpCategory[] = [
     access: "crm",
     articles: [
       {
+        id: "core-ai-chat",
+        title: "Usar o Core AI para analisar o sistema",
+        summary: "Peça análises do Dashboard, Pipeline, Projetos, Tarefas e Agenda, listas de leads e passo a passo de uso.",
+        steps: [
+          { title: "Abra o Core AI", text: "Clique no botão redondo verde com estrelinhas, no canto de baixo da tela (aparece em todas as telas para quem tem o Core AI liberado)." },
+          { title: "Peça a análise de uma parte do sistema", text: "Escreva, por exemplo: “Analise o dashboard”, “Analise o pipeline”, “Analise os projetos”, “Analise as tarefas atrasadas”, “Analise a agenda” ou “Analise a equipe”. A resposta vem em Situação agora, Pontos de atenção e O que fazer agora." },
+          { title: "Peça uma varredura geral", text: "“Faça uma varredura geral do comercial” cruza funil, origens, campanhas, respostas dos formulários, tarefas e responsáveis e termina com as prioridades da semana." },
+          { title: "Peça listas de leads", text: "“Quais são os leads mais quentes?”, “Leads em reunião realizada sem próxima ação”, “Leads do Meta dos últimos 30 dias”. A lista é montada pelo próprio Core: toque no nome para abrir o card, use o WhatsApp ou baixe em Excel/CSV." },
+          { title: "Analise um lead", text: "Digite o nome, telefone ou e-mail em “Buscar lead”, escolha o lead e pergunte (ex.: “Qual é o próximo passo?”). A IA compara o lead com a base inteira." },
+          { title: "Tire dúvidas de uso", text: "Pergunte “Como faço para…” (ex.: “Como faço para exportar os leads do pipeline?”). O chat mostra o passo a passo da Central de ajuda, com o botão para abrir a tela." },
+          { title: "Baixe em PDF", text: "Cada resposta tem o botão “PDF”; o ícone no topo do chat baixa a conversa inteira, com gráficos e listas." },
+        ],
+        tips: [
+          "Listas de leads e dúvidas de uso não gastam análise do Core AI; as análises da IA contam na franquia do mês.",
+          "A IA recebe só números somados dos leads (sem nome, telefone ou e-mail).",
+        ],
+      },
+      {
         id: "relatorio-comercial",
         title: "Gerar o relatório comercial (passo a passo)",
         summary: "Do filtro à planilha em Excel, em 9 passos.",

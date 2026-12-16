@@ -1,5 +1,6 @@
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { useCoreAI } from "@/hooks/useCoreAI";
+import { useOrgAccess } from "@/hooks/useOrgAccess";
 import { supabase } from "@/integrations/supabase/client";
 import { coreAiErrorMessage } from "@/lib/ai/ai-error";
 import { CoreAIWindow, type RequestChat } from "./CoreAIWindow";
@@ -14,6 +15,7 @@ async function search(term: string, signal: AbortSignal) {
 export function CoreAIChat() {
   const { activeOrganizationId: org } = useWorkspace();
   const enabled = useCoreAI();
+  const { isOrgAdmin } = useOrgAccess();
   if (!enabled || org !== "bb176c8f-59db-4d67-89ba-9ef29767ae29") return null;
   async function ask(req: RequestChat) {
     const { data, error } = await supabase.functions.invoke("core-ai-chat", {
@@ -35,5 +37,14 @@ export function CoreAIChat() {
     const { data } = await (supabase as any).rpc("core_ai_list_catalog", { p_org: org });
     return data ?? [];
   }
-  return <CoreAIWindow key={org} ask={ask} search={search} listar={listar} catalogo={catalogo} />;
+  async function ajuda(pergunta: string) {
+    // a Central de ajuda (65 KB) só carrega quando alguém pergunta "como faço…"
+    const [{ HELP_CATEGORIES }, { buscarAjuda }] = await Promise.all([
+      import("@/lib/help/articles"),
+      import("./core-ai/ajuda"),
+    ]);
+    const temas = HELP_CATEGORIES.filter((c) => c.access !== "admin" || isOrgAdmin);
+    return buscarAjuda(temas, pergunta);
+  }
+  return <CoreAIWindow key={org} ask={ask} search={search} listar={listar} catalogo={catalogo} ajuda={ajuda} />;
 }
