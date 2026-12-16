@@ -18,6 +18,7 @@ import { pedeAjuda, type AjudaAchado } from "./core-ai/ajuda";
 import { AjudaCoreAI } from "./core-ai/AjudaCoreAI";
 import { pedeOperacao, type PedidoOperacao, type ProjetoLinha, type TarefaLinha } from "./core-ai/operacao";
 import { ListaProjetos, ListaTarefas } from "./core-ai/ListaOperacao";
+import { AvaliarResposta, type Avaliacao } from "./core-ai/AvaliarResposta";
 // gráficos (recharts) e PDF (jspdf) só carregam quando usados: o chat está em todas as telas
 const GraficoCoreAI = lazy(() => import("./core-ai/GraficoCoreAI").then((m) => ({ default: m.GraficoCoreAI })));
 
@@ -57,7 +58,7 @@ const detail = (lead: Lead) =>
   ]
     .filter(Boolean)
     .join(" · ");
-type Entry = Turn & { lead?: Lead | null; second?: Lead; lista?: { filtros: FiltrosLista; linhas: LeadLinha[] }; ajuda?: AjudaAchado[]; projetos?: ProjetoLinha[]; tarefas?: TarefaLinha[] };
+type Entry = Turn & { lead?: Lead | null; second?: Lead; modulo?: string | null; filtroOp?: string; lista?: { filtros: FiltrosLista; linhas: LeadLinha[] }; ajuda?: AjudaAchado[]; projetos?: ProjetoLinha[]; tarefas?: TarefaLinha[] };
 type Choice = {
   message: string;
   terms: string[];
@@ -71,15 +72,35 @@ export type RequestChat = {
   compare_id?: string;
   question: string;
   turns: Turn[];
+  /** 16/12/2026: a IA escolhe a ferramenta (roteador) */
+  planejar?: boolean;
+  estado?: EstadoChat;
 };
+/** O que está na tela do chat agora (sem nomes de leads): ajuda a IA a entender "esses", "desses". */
+export type EstadoChat = {
+  ultima_lista?: { tipo: "leads"; filtros: FiltrosLista; total: number } | { tipo: "projetos" | "tarefas"; filtro: string; total: number };
+  lead_selecionado?: { etapa: string | null } | null;
+  ultimo_modulo?: string | null;
+};
+export type PlanoChat = {
+  acao: "listar_leads" | "listar_projetos" | "listar_tarefas" | "ajuda" | "buscar_lead" | "analisar";
+  modulo: string;
+  filtros?: FiltrosLista;
+  filtro?: string;
+  consulta?: string;
+  pergunta_entendida: string;
+};
+export type RespostaChat = { analysis?: string; plano?: PlanoChat; roteador?: boolean; modulo?: string | null };
 type Adapter = {
-  ask: (request: RequestChat) => Promise<string>;
+  ask: (request: RequestChat) => Promise<RespostaChat>;
   search: (term: string, signal: AbortSignal) => Promise<Lead[]>;
   /** listas de leads montadas pelo Core (sem IA) */
   listar?: (filtros: FiltrosLista) => Promise<LeadLinha[]>;
   catalogo?: () => Promise<Catalogo>;
   /** guias da Central de ajuda para dúvidas de uso (sem IA) */
   ajuda?: (pergunta: string) => Promise<AjudaAchado[]>;
+  /** 👍/👎 das respostas */
+  avaliar?: (a: Avaliacao) => Promise<void>;
   /** listas de projetos e tarefas (sem IA) */
   operacao?: (pedido: PedidoOperacao) => Promise<{ texto: string; projetos?: ProjetoLinha[]; tarefas?: TarefaLinha[] }>;
   subtitle?: string;
@@ -91,9 +112,12 @@ export function CoreAIWindow({
   catalogo,
   ajuda,
   operacao,
+  avaliar,
   subtitle = "Assistente comercial",
 }: Adapter) {
   const catalogoCache = useRef<Catalogo | null>(null);
+  // roteador da IA: null = ainda não sabemos se a função publicada tem; false = versão antiga (usa as regras locais)
+  const roteador = useRef<boolean | null>(null);
   const [large, setLarge] = useState(false);
   const [turns, setTurns] = useState<Entry[]>([]);
   const [choice, setChoice] = useState<Choice | null>(null);
@@ -194,6 +218,97 @@ export function CoreAIWindow({
     setExpanded(false);
     trigger.current?.focus();
   }
+  function estadoAtual(): EstadoChat {
+    const ult = [...turns].reverse().find((t) => t.lista || t.projetos || t.tarefas);
+    const estado: EstadoChat = {
+      lead_selecionado: selected ? { etapa: selected.stage } : null,
+      ultimo_modulo: [...turns].reverse().find((t) => t.modulo)?.modulo ?? null,
+    };
+    if (ult?.lista) estado.ultima_lista = { tipo: "leads", filtros: ult.lista.filtros, total: ult.lista.linhas[0]?.total ?? 0 };
+    else if (ult?.projetos) estado.ultima_lista = { tipo: "projetos", filtro: ult.filtroOp ?? "andamento", total: ult.projetos.length };
+    else if (ult?.tarefas) estado.ultima_lista = { tipo: "tarefas", filtro: ult.filtroOp ?? "atrasadas", total: ult.tarefas.length };
+    return estado;
+  }
+  /** Pergunta ao roteador e executa a ferramenta escolhida. Devolve false para seguir pelas regras locais. */
+  async function rotear(message: string): Promise<boolean> {
+    setBusy(true);
+    setPending(message);
+    setError("");
+    setQuestion("");
+    let terminou = true;
+    try {
+      const r = await ask({
+        mode: "unified",
+        lead_id: selected?.id,
+        question: message,
+        planejar: true,
+        estado: estadoAtual(),
+        turns: turns.slice(-10).map(({ question, answer }) => ({ question, answer })),
+      });
+      if (!r.roteador && !r.plano) {
+        // função publicada ainda é a antiga: mostra a resposta e passa a usar as regras locais
+        roteador.current = false;
+        if (r.analysis?.trim()) setTurns((prev) => [...prev, { question: message, answer: r.analysis!, lead: selected }].slice(-30));
+        else throw new Error("Resposta vazia. Tente novamente.");
+        return true;
+      }
+      roteador.current = true;
+      const plano = r.plano;
+      if (!plano) {
+        if (!r.analysis?.trim()) throw new Error("Resposta vazia. Tente novamente.");
+        setTurns((prev) => [...prev, { question: message, answer: r.analysis!, lead: r.modulo === "lead" ? selected : null, modulo: r.modulo }].slice(-30));
+        return true;
+      }
+      setLooking(true);
+      if (plano.acao === "listar_leads" && listar) {
+        const filtros = plano.filtros ?? {};
+        const linhas = await listar(filtros);
+        setTurns((prev) => [...prev, { question: message, answer: resumoLista(filtros, linhas), lista: { filtros, linhas } }].slice(-30));
+        return true;
+      }
+      if ((plano.acao === "listar_projetos" || plano.acao === "listar_tarefas") && operacao) {
+        const tipo = plano.acao === "listar_projetos" ? "projetos" : "tarefas";
+        const filtro = plano.filtro ?? (tipo === "projetos" ? "andamento" : "atrasadas");
+        const res = await operacao({ tipo, filtro });
+        setTurns((prev) => [...prev, { question: message, answer: res.texto, projetos: res.projetos, tarefas: res.tarefas, filtroOp: filtro }].slice(-30));
+        return true;
+      }
+      if (plano.acao === "ajuda" && ajuda) {
+        const achados = await ajuda(plano.consulta || message).catch(() => [] as AjudaAchado[]);
+        const nomes = achados.map((a) => "“" + a.artigo.title + "”").join(", ");
+        setTurns((prev) =>
+          [
+            ...prev,
+            achados.length
+              ? { question: message, answer: `Na **Central de ajuda** encontrei: ${nomes}. O passo a passo está abaixo.`, ajuda: achados }
+              : { question: message, answer: "Não encontrei um guia na Central de ajuda sobre isso. Diga o nome da tela ou do botão (ex.: “como exportar os leads do pipeline”) ou abra o menu Suporte › Central de ajuda." },
+          ].slice(-30),
+        );
+        return true;
+      }
+      if (plano.acao === "buscar_lead" && plano.consulta) {
+        // procura o lead citado e analisa (mesmo caminho do "Buscar lead")
+        terminou = false;
+        setLooking(false);
+        setPending("");
+        setBusy(false);
+        queueMicrotask(() => void submit(message, [], [plano.consulta!]));
+        return true;
+      }
+      return false;
+    } catch (e) {
+      setQuestion(message);
+      setError(e instanceof Error && e.message ? e.message : "Falha ao responder. Tente novamente.");
+      return true;
+    } finally {
+      if (terminou) {
+        setLooking(false);
+        setPending("");
+        setBusy(false);
+        requestAnimationFrame(() => textarea.current?.focus());
+      }
+    }
+  }
   async function submit(
     value = question,
     resolved: Lead[] = [],
@@ -201,6 +316,10 @@ export function CoreAIWindow({
   ) {
     const message = value.trim();
     if (busy || !message || (!ready && !refs)) return;
+    // 16/12/2026: a IA lê a pergunta + conversa + estado e escolhe a ferramenta (roteador)
+    if (!refs && !resolved.length && roteador.current !== false) {
+      if (await rotear(message)) return;
+    }
     // lista de projetos ou de tarefas: o próprio Core busca (sem IA)
     const pedidoOp = operacao && !refs ? pedeOperacao(message) : null;
     if (operacao && pedidoOp) {
@@ -314,7 +433,7 @@ export function CoreAIWindow({
         setPair(second);
       }
       setLooking(false);
-      const answer = await ask({
+      const answer = (await ask({
         mode: "unified",
         lead_id: target?.id,
         compare_id: second?.id,
@@ -325,9 +444,9 @@ export function CoreAIWindow({
               !t.lead ||
               (t.lead.id === target?.id && t.second?.id === second?.id),
           )
-          .slice(-6)
+          .slice(-10)
           .map(({ question, answer }) => ({ question, answer })),
-      });
+      })).analysis ?? "";
       if (!answer?.trim()) throw new Error("Resposta vazia. Tente novamente.");
       setTurns((prev) =>
         [...prev, { question: message, answer, lead: target, second }].slice(
@@ -664,6 +783,17 @@ export function CoreAIWindow({
                           onAnalisar={(l) =>
                             choose({ id: l.id, name: l.nome, city: l.cidade, state: l.estado, stage: l.etapa })
                           }
+                        />
+                      )}
+                      {avaliar && (
+                        <AvaliarResposta
+                          key={i + ":" + t.question}
+                          enviar={avaliar}
+                          base={{
+                            pergunta: t.question,
+                            resposta: t.answer,
+                            modulo: t.modulo ?? (t.lista ? "lista_leads" : t.projetos ? "lista_projetos" : t.tarefas ? "lista_tarefas" : t.ajuda ? "ajuda" : t.lead ? "lead" : null),
+                          }}
                         />
                       )}
                     </>

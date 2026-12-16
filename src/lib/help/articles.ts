@@ -593,7 +593,10 @@ export const HELP_CATEGORIES: HelpCategory[] = [
           { title: "Peça listas de leads", text: "“Quais são os leads mais quentes?”, “Leads em reunião realizada sem próxima ação”, “Leads do Meta dos últimos 30 dias”. A lista é montada pelo próprio Core: toque no nome para abrir o card, use o WhatsApp ou baixe em Excel/CSV." },
           { title: "Analise um lead", text: "Digite o nome, telefone ou e-mail em “Buscar lead”, escolha o lead e pergunte (ex.: “Qual é o próximo passo?”). A IA compara o lead com a base inteira." },
           { title: "Tire dúvidas de uso", text: "Pergunte “Como faço para…” (ex.: “Como faço para exportar os leads do pipeline?”). O chat mostra o passo a passo da Central de ajuda, com o botão para abrir a tela." },
+          { title: "Continue a conversa", text: "O Core AI lembra das últimas 10 perguntas e da última lista mostrada. Depois de uma lista, pergunte “e desses, só os quentes?” ou “e da Thais?” sem repetir tudo." },
           { title: "Baixe em PDF", text: "Cada resposta tem o botão “PDF”; o ícone no topo do chat baixa a conversa inteira, com gráficos e listas." },
+          { title: "Avalie a resposta", text: "Embaixo de cada resposta, toque em 👍 ou 👎. No 👎 dá para escrever o que você esperava. O administrador vê tudo em Configurações › Core AI › Avaliações." },
+          { title: "Ensine os termos da empresa", text: "Administradores: em Configurações › Core AI › Glossário, cadastre siglas e apelidos (ex.: “COF enviada”) com o significado. O Core AI passa a entender essas palavras nas perguntas." },
         ],
         tips: [
           "Listas de leads e dúvidas de uso não gastam análise do Core AI; as análises da IA contam na franquia do mês.",

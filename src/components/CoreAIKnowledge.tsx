@@ -10,7 +10,10 @@ import {
   Megaphone,
   Users,
   Settings,
+  BookOpen,
+  ThumbsUp,
 } from "lucide-react";
+import { AvaliacoesCoreAI } from "@/components/core-ai/AvaliacoesCoreAI";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { supabase } from "@/integrations/supabase/client";
 const sections = [
@@ -19,7 +22,9 @@ const sections = [
   { id: "forms", name: "Formulários", icon: ClipboardList },
   { id: "campaigns", name: "Campanhas", icon: Megaphone },
   { id: "commercial", name: "Comercial", icon: Users },
+  { id: "glossary", name: "Glossário", icon: BookOpen },
   { id: "instructions", name: "Configuração da IA", icon: Settings },
+  { id: "feedback", name: "Avaliações", icon: ThumbsUp },
 ];
 type Entry = { id: string; category: string; title: string; content: string };
 export function CoreAIKnowledge() {
@@ -126,10 +131,12 @@ export function CoreAIKnowledge() {
       )}
       {query.isError ? null : query.isLoading ? (
         <p>Carregando...</p>
+      ) : tab === "feedback" ? (
+        admin ? <AvaliacoesCoreAI org={org} /> : <p className="text-muted-foreground">Só administradores veem as avaliações.</p>
       ) : tab === "overview" ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
           {sections
-            .filter((s) => s.id !== "instructions")
+            .filter((s) => s.id !== "instructions" && s.id !== "feedback")
             .map((s) => {
               const count =
                 s.id === "documents" &&
@@ -217,10 +224,17 @@ export function CoreAIKnowledge() {
               }}
             >
               <h3 className="font-semibold">
-                {draft.id ? "Editar registro" : "Novo registro"}
+                {draft.id ? "Editar registro" : tab === "glossary" ? "Novo termo" : "Novo registro"}
               </h3>
+              {tab === "glossary" && (
+                <p className="text-xs text-muted-foreground">
+                  Ensine ao Core AI o vocabulário da empresa: nome de etapa, sigla, apelido de campanha ou quem é quem
+                  na equipe. Ex.: termo “COF enviada” → significado “Circular de Oferta de Franquia enviada ao lead;
+                  próxima etapa é a reunião de fechamento”.
+                </p>
+              )}
               <label className="block text-sm">
-                Título
+                {tab === "glossary" ? "Termo" : "Título"}
                 <input
                   required
                   maxLength={200}
@@ -232,7 +246,7 @@ export function CoreAIKnowledge() {
                 />
               </label>
               <label className="block text-sm">
-                Conteúdo
+                {tab === "glossary" ? "Significado" : "Conteúdo"}
                 <textarea
                   required
                   maxLength={20000}

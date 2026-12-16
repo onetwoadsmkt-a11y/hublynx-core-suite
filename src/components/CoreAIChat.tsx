@@ -3,8 +3,9 @@ import { useCoreAI } from "@/hooks/useCoreAI";
 import { useOrgAccess } from "@/hooks/useOrgAccess";
 import { supabase } from "@/integrations/supabase/client";
 import { coreAiErrorMessage } from "@/lib/ai/ai-error";
-import { CoreAIWindow, type RequestChat } from "./CoreAIWindow";
+import { CoreAIWindow, type RequestChat, type RespostaChat } from "./CoreAIWindow";
 import type { Catalogo, FiltrosLista, LeadLinha } from "./core-ai/lista";
+import type { Avaliacao } from "./core-ai/AvaliarResposta";
 import { fetchAllRows } from "@/lib/supabase-paging";
 import {
   montarProjetos, montarTarefas, resumoProjetos, resumoTarefas,
@@ -27,7 +28,7 @@ export function CoreAIChat() {
       body: { ...req, organization_id: org },
     });
     if (error) throw new Error(await coreAiErrorMessage(error));
-    return data?.analysis;
+    return (data ?? {}) as RespostaChat;
   }
   async function listar(filtros: FiltrosLista): Promise<LeadLinha[]> {
     const { data, error } = await (supabase as any).rpc("core_ai_list_leads", { p_org: org, filtros });
@@ -80,5 +81,18 @@ export function CoreAIChat() {
     const linhas = montarTarefas(tarefas, nomesProj, nomes, pedido.filtro);
     return { texto: resumoTarefas(pedido.filtro, linhas), tarefas: linhas };
   }
-  return <CoreAIWindow key={org} ask={ask} search={search} listar={listar} catalogo={catalogo} ajuda={ajuda} operacao={operacao} />;
+  async function avaliar(a: Avaliacao) {
+    const { error } = await (supabase as any).from("core_ai_feedback").insert({
+      organization_id: org,
+      pergunta: a.pergunta.slice(0, 2000),
+      resposta: a.resposta.slice(0, 6000),
+      modulo: a.modulo?.slice(0, 40) ?? null,
+      util: a.util,
+      comentario: a.comentario?.slice(0, 1000) ?? null,
+    });
+    if (error) throw new Error(error.message);
+  }
+  return (
+    <CoreAIWindow key={org} ask={ask} search={search} listar={listar} catalogo={catalogo} ajuda={ajuda} operacao={operacao} avaliar={avaliar} />
+  );
 }

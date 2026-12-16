@@ -1,4 +1,5 @@
-import { generate, cleanChat, context } from "./engine.ts";
+import { generate, generateJson, cleanChat, context } from "./engine.ts";
+import { INSTRUCAO_ROTEADOR, blocosDoModulo, validarPlano, type Plano } from "./router.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 const org = "bb176c8f-59db-4d67-89ba-9ef29767ae29";
 const cors = {
@@ -34,6 +35,8 @@ Deno.serve(async (req) => {
       mode: requested,
       question,
       turns,
+      planejar,
+      estado,
     } = await req.json();
     const unified = requested === "unified";
     const mode = unified ? (lead_id == null ? "kanban" : "lead") : requested;
@@ -70,8 +73,51 @@ Deno.serve(async (req) => {
       );
     let success = false;
     try {
+      // 16/12/2026: roteador — a IA escolhe a ferramenta antes de responder
+      let plano: Plano | null = null;
+      let glossario: { termo: string; significado: string }[] = [];
+      {
+        const { data } = await db
+          .from("core_ai_knowledge")
+          .select("title,content")
+          .eq("organization_id", org)
+          .eq("category", "glossary")
+          .limit(120);
+        glossario = (data ?? []).map((g: { title: string; content: string }) => ({
+          termo: cleanChat(g.title, 80),
+          significado: cleanChat(g.content, 400),
+        }));
+      }
+      if (unified && planejar === true && compare_id == null) {
+        const { data: cat } = await db.rpc("core_ai_list_catalog", { p_org: org });
+        const catalogo = (Array.isArray(cat) ? cat : []) as { funil: string; etapa: string; ganho: boolean; perdido: boolean }[];
+        const funis: Record<string, string[]> = {};
+        for (const c of catalogo) (funis[c.funil] ??= []).push(c.etapa + (c.ganho ? " (ganho)" : c.perdido ? " (perdido)" : ""));
+        try {
+          const bruto = await generateJson(key, INSTRUCAO_ROTEADOR, {
+            hoje: new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }),
+            pergunta: cleanChat(pergunta, 1200),
+            historico: context(turns),
+            estado: estado && typeof estado === "object" ? JSON.parse(cleanChat(JSON.stringify(estado), 3000) || "{}") : {},
+            lead_selecionado: lead_id != null,
+            catalogo: funis,
+            glossario,
+          });
+          plano = validarPlano(bruto, pergunta, catalogo, lead_id != null);
+        } catch (e) {
+          // roteador falhou (JSON inválido, Gemini fora): segue como antes, analisando tudo
+          console.error("Core AI roteador", e instanceof Error ? e.message : "erro");
+          plano = null;
+        }
+        // ferramentas que o próprio Core executa: devolve o plano (a análise é estornada no finally)
+        if (plano && plano.acao !== "analisar") return reply({ roteador: true, plano });
+      }
+      const blocos = plano ? blocosDoModulo(plano.modulo) : { quadro: true, periodo: true, baseCrm: true, operacao: true, baseEmpresa: true };
+      const perguntaEntendida = plano?.pergunta_entendida && plano.pergunta_entendida !== pergunta ? cleanChat(plano.pergunta_entendida, 600) : null;
+      // lead selecionado, mas a pergunta é sobre outra parte do sistema: responde sem o lead
+      const modoLead = mode === "lead" && (!plano || plano.modulo === "lead");
       let board = null;
-      if (unified || mode === "kanban") {
+      if ((unified || mode === "kanban") && blocos.quadro) {
         const { data, error } = await db.rpc("core_ai_board_snapshot");
         if (!error && data?.length) {
           board = {
@@ -112,26 +158,26 @@ Deno.serve(async (req) => {
         return 90;
       };
       let periodo = null;
-      if (unified || mode === "kanban") {
+      if ((unified || mode === "kanban") && blocos.periodo) {
         const { data, error } = await db.rpc("core_ai_period_snapshot", { p_dias: diasPergunta(pergunta) });
         if (!error && data) periodo = data;
       }
       // 15/12/2026: base de conhecimento de ponta a ponta (migração 49): todos os leads do Kanban,
       // respostas dos formulários, tarefas, anotações, origens, responsáveis — só números, sem dados pessoais
       let baseCrm: Record<string, unknown> | null = null;
-      {
+      if (blocos.baseCrm || modoLead) {
         const { data, error } = await db.rpc("core_ai_knowledge_snapshot", { p_org: org });
         if (!error && data) baseCrm = data;
       }
       // 15/12/2026: operação (migração 51): projetos, tarefas, agenda e atrasos, para analisar cada módulo
       let operacao: Record<string, unknown> | null = null;
-      {
+      if (blocos.operacao && !modoLead) {
         const { data, error } = await db.rpc("core_ai_operation_snapshot", { p_org: org });
         if (!error && data) operacao = data;
       }
       // ICP, processo comercial, instruções e campanhas cadastrados na base do Core AI (sem documentos longos)
       let baseEmpresa: Record<string, unknown> = {};
-      {
+      if (blocos.baseEmpresa && !modoLead) {
         const { data } = await db
           .from("core_ai_knowledge")
           .select("category,title,content")
@@ -149,9 +195,15 @@ Deno.serve(async (req) => {
         }
         baseEmpresa = porCat;
       }
+      if (glossario.length) {
+        baseEmpresa = { ...baseEmpresa, glossario };
+      }
       const ampla =
         /\b(vis[aã]o geral|varredura|panorama|diagn[oó]stico|ponta a ponta|completo|completa|relat[oó]rio|raio.?x|como est[aá] (?:a opera[cç][aã]o|o comercial|a empresa|o funil|as vendas)|resumo geral|an[aá]lise geral|tudo|analis[ae]r?\s+(?:o |a |os |as )?(?:dashboard|painel|projetos?|tarefas?|agenda|pipeline|kanban|funil|equipe|atras))\b/i.test(pergunta);
-      const tamanho = ampla ? { palavras: 550, tokens: 2400 } : { palavras: 300, tokens: 1400 };
+      const tamanho =
+        ampla || (plano && ["geral", "dashboard", "pipeline", "projetos", "tarefas", "agenda", "equipe"].includes(plano.modulo))
+          ? { palavras: 550, tokens: 2400 }
+          : { palavras: 300, tokens: 1400 };
       const grafico =
         " Gráficos: quando o usuário pedir gráfico, comparação, ranking, evolução ou distribuição, inclua UM bloco depois da resposta direta, exatamente assim: ```grafico\n{\"tipo\":\"barra\",\"titulo\":\"Leads novos por origem\",\"unidade\":\"qtd\",\"dados\":[{\"nome\":\"Meta\",\"valor\":40},{\"nome\":\"Google\",\"valor\":22}]}\n``` tipo = barra (comparar, ranking), linha (evolução por mês ou semana, em ordem de data) ou pizza (partes de um total, até 8). unidade = qtd, R$, %, h ou dias. valor só número, sem R$ e sem ponto de milhar. Nome curto como aparece na tela. No máximo 15 itens, do maior para o menor. Use só números de quadro ou periodo; nunca invente. O chat desenha o bloco e o usuário pode baixar em PDF.";
       const varredura =
@@ -160,15 +212,23 @@ Deno.serve(async (req) => {
         " operacao traz a operação de hoje (números de agora): projetos (total, por status, ativos, com atraso, prazo vencido, progresso médio e lista dos ativos com nome, status, progresso, prazo, dias para o prazo, etapa atual, gestor, tarefas abertas, atrasadas, atrasadas do cliente, que vencem hoje, concluídas em 7 dias e maior atraso), tarefas (abertas, atrasadas — de projeto, soltas e do cliente —, vencem hoje, próximos 7 dias, sem prazo, sem responsável, concluídas 7/30 dias, atraso mediano, por prioridade, por status, prioritárias atrasadas e por pessoa) e agenda_leads (agendamentos dos leads abertos, atrasados, hoje, 7 dias, sem data, concluídos, por tipo e por pessoa). Tarefa atrasada segue a regra do Core: com horário vence na hora; só com dia, a partir do dia seguinte. Quando pedirem para analisar uma parte do sistema, responda só dela, com **Situação agora**, **Pontos de atenção** e **O que fazer agora** (ações concretas, citando projeto ou pessoa quando os dados trouxerem): Dashboard ou Pipeline/Kanban/Funil → baseCrm e periodo; Projetos → operacao.projetos; Tarefas, tarefas atrasadas ou tarefas do projeto → operacao.tarefas e a lista de projetos; Agenda → operacao.agenda_leads mais operacao.tarefas (vencem hoje, próximos 7 dias); Equipe → tarefas.por_pessoa, agenda_leads.por_pessoa e responsaveis. Leads e cartões do Kanban NÃO são projetos: projetos e tarefas de projeto só existem em operacao; se operacao estiver ausente, diga que os dados de projetos não estão disponíveis agora e que a lista sai pedindo \"quais projetos estão em andamento?\". Para dúvidas de como usar o sistema, diga que a Central de ajuda (menu Suporte) tem o passo a passo e que basta perguntar \"como faço…\" aqui no chat.";
       const guide =
         "Converse naturalmente sobre vendas, estratégias, objeções e assuntos gerais. Use o quadro apenas quando pertinente. Ele resume cartões abertos visíveis por funil e etapa. Sem próxima ação significa sem data e sem descrição. Ação vencida usa a data registrada. Contagens podem se sobrepor. Não deduza motivos; conversão e tendência só com os números de periodo. Se o quadro estiver ausente e for necessário, avise que não foi possível consultá-lo. Nunca atribua os totais a um indivíduo. periodo traz os números de um intervalo (periodo.periodo com de/até; padrão: 3 meses para trás até hoje): leads novos (total, por funil, origem, temperatura, mês e semana), ganhos (qtd e valor), perdidos por etapa, conversão dos leads novos, abertos agora por etapa, movimentações por tipo e mudanças de etapa por mês, e tarefas (criadas, concluídas, vencidas). Em perguntas de período, comece informando as datas (ex.: \"De 17/09/2026 a 15/12/2026\"), use só esses números e explique em uma linha como foram contados. Ganhos = convertidos em cliente ou em etapa de ganho no período." + varredura + modulos + grafico;
-      if (mode !== "lead") {
+      const foco = plano
+        ? " A pergunta foi entendida como: módulo " + plano.modulo + (perguntaEntendida ? " — \"" + perguntaEntendida + "\"" : "") + ". Responda exatamente isso. Os blocos de dados ausentes não foram enviados de propósito porque não são necessários." +
+          (estado && typeof estado === "object" ? " estado traz o que está na tela do chat agora (última lista, filtros e total): use-o para entender \"esses\", \"desses\", \"eles\"." : "") +
+          " Termos do glossario (baseEmpresa.glossario) são o vocabulário da empresa."
+        : "";
+      if (!modoLead) {
         const instruction =
           "Você é o Core AI da ValeSafe Expansão. " +
           guide +
-          " Para dados individuais peça para selecionar a pessoa em Buscar lead. Não há lead selecionado.";
+          foco +
+          " Para dados individuais de um lead, diga para escrever o nome dele no chat (ex.: \"analise o lead Fulano\") ou usar Buscar lead.";
         const analysis = await generate(key, instruction, {
           hoje: new Date().toISOString(),
           pergunta: cleanChat(pergunta),
+          pergunta_entendida: perguntaEntendida,
           historico: context(turns),
+          estado: estado && typeof estado === "object" ? JSON.parse(cleanChat(JSON.stringify(estado), 3000) || "{}") : null,
           quadro: board,
           periodo,
           baseCrm,
@@ -176,7 +236,7 @@ Deno.serve(async (req) => {
           operacao,
         }, tamanho);
         success = true;
-        return reply({ analysis });
+        return reply({ analysis, roteador: planejar === true, modulo: plano?.modulo ?? null });
       }
       if (typeof lead_id !== "string" || !/^[0-9a-f-]{36}$/i.test(lead_id))
         return reply({ error: "Lead inválido" }, 400);
@@ -268,7 +328,7 @@ Deno.serve(async (req) => {
           },
         );
         success = true;
-        return reply({ analysis });
+        return reply({ analysis, roteador: planejar === true, modulo: "lead" });
       }
       const history = () =>
         db
@@ -296,6 +356,7 @@ Deno.serve(async (req) => {
         );
         success = true;
         return reply({
+          roteador: planejar === true,
           analysis:
             lines.join("\n\n") ||
             "Você ainda não tem análises salvas para este lead.",
@@ -535,6 +596,7 @@ Deno.serve(async (req) => {
         "commercial",
         "forms",
         "campaigns",
+        "glossary",
       ]) {
         base[cat] = bounded(
           knowledge
@@ -591,6 +653,7 @@ Deno.serve(async (req) => {
       const input = {
         hoje: new Date().toISOString(),
         pergunta: clean(pergunta, 1600),
+        pergunta_entendida: perguntaEntendida ? clean(perguntaEntendida, 600) : null,
         historico: context(turns, clean),
         quadro: board,
         dados,
@@ -615,6 +678,8 @@ Deno.serve(async (req) => {
       );
       success = true;
       return reply({
+        roteador: planejar === true,
+        modulo: "lead",
         analysis:
           analysis +
           (missing.length
