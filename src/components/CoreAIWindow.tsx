@@ -16,6 +16,8 @@ import { combinar, continuaLista, filtrosDaPergunta, pedeLista, resumoLista, typ
 import { ListaLeads } from "./core-ai/ListaLeads";
 import { pedeAjuda, type AjudaAchado } from "./core-ai/ajuda";
 import { AjudaCoreAI } from "./core-ai/AjudaCoreAI";
+import { pedeOperacao, type PedidoOperacao, type ProjetoLinha, type TarefaLinha } from "./core-ai/operacao";
+import { ListaProjetos, ListaTarefas } from "./core-ai/ListaOperacao";
 // gráficos (recharts) e PDF (jspdf) só carregam quando usados: o chat está em todas as telas
 const GraficoCoreAI = lazy(() => import("./core-ai/GraficoCoreAI").then((m) => ({ default: m.GraficoCoreAI })));
 
@@ -55,7 +57,7 @@ const detail = (lead: Lead) =>
   ]
     .filter(Boolean)
     .join(" · ");
-type Entry = Turn & { lead?: Lead | null; second?: Lead; lista?: { filtros: FiltrosLista; linhas: LeadLinha[] }; ajuda?: AjudaAchado[] };
+type Entry = Turn & { lead?: Lead | null; second?: Lead; lista?: { filtros: FiltrosLista; linhas: LeadLinha[] }; ajuda?: AjudaAchado[]; projetos?: ProjetoLinha[]; tarefas?: TarefaLinha[] };
 type Choice = {
   message: string;
   terms: string[];
@@ -78,6 +80,8 @@ type Adapter = {
   catalogo?: () => Promise<Catalogo>;
   /** guias da Central de ajuda para dúvidas de uso (sem IA) */
   ajuda?: (pergunta: string) => Promise<AjudaAchado[]>;
+  /** listas de projetos e tarefas (sem IA) */
+  operacao?: (pedido: PedidoOperacao) => Promise<{ texto: string; projetos?: ProjetoLinha[]; tarefas?: TarefaLinha[] }>;
   subtitle?: string;
 };
 export function CoreAIWindow({
@@ -86,6 +90,7 @@ export function CoreAIWindow({
   listar,
   catalogo,
   ajuda,
+  operacao,
   subtitle = "Assistente comercial",
 }: Adapter) {
   const catalogoCache = useRef<Catalogo | null>(null);
@@ -175,7 +180,7 @@ export function CoreAIWindow({
     if (!open || !scroll.current || !(turns.length || pending || error || choice)) return;
     // lista longa: mostra o começo da resposta (resumo + primeiros leads), não o fim da lista
     const ultimo = turns[turns.length - 1];
-    if (!pending && !error && !choice && (ultimo?.lista?.linhas.length || ultimo?.ajuda?.length)) {
+    if (!pending && !error && !choice && (ultimo?.lista?.linhas.length || ultimo?.ajuda?.length || ultimo?.projetos?.length || ultimo?.tarefas?.length)) {
       const el = scroll.current.querySelector<HTMLElement>(`[data-turno="${turns.length - 1}"]`);
       if (el) {
         scroll.current.scrollTop = el.offsetTop - scroll.current.offsetTop - 8;
@@ -196,6 +201,28 @@ export function CoreAIWindow({
   ) {
     const message = value.trim();
     if (busy || !message || (!ready && !refs)) return;
+    // lista de projetos ou de tarefas: o próprio Core busca (sem IA)
+    const pedidoOp = operacao && !refs ? pedeOperacao(message) : null;
+    if (operacao && pedidoOp) {
+      setBusy(true);
+      setPending(message);
+      setLooking(true);
+      setError("");
+      setQuestion("");
+      try {
+        const r = await operacao(pedidoOp);
+        setTurns((prev) => [...prev, { question: message, answer: r.texto, projetos: r.projetos, tarefas: r.tarefas }].slice(-30));
+      } catch (e) {
+        setQuestion(message);
+        setError(e instanceof Error && e.message ? e.message : "Não foi possível buscar. Tente novamente.");
+      } finally {
+        setLooking(false);
+        setPending("");
+        setBusy(false);
+        requestAnimationFrame(() => textarea.current?.focus());
+      }
+      return;
+    }
     // dúvida de uso ("como faço…"): responde com a Central de ajuda, sem IA
     if (ajuda && !refs && pedeAjuda(message)) {
       setBusy(true);
@@ -567,7 +594,7 @@ export function CoreAIWindow({
                   selected
                     ? "Qual é o próximo passo para este lead?"
                     : "Busque o lead ",
-                  ...(selected ? [] : ["Faça uma varredura geral do comercial", "Analise os projetos e as tarefas atrasadas"]),
+                  ...(selected ? [] : ["Faça uma varredura geral do comercial", "Quais projetos estão em andamento?", "Quais tarefas estão atrasadas?"]),
                   ...(listar ? ["Quais são os leads mais quentes?"] : []),
                   ...(ajuda ? ["Como faço para exportar os leads do pipeline?"] : []),
                 ].map((h) => (
@@ -629,6 +656,8 @@ export function CoreAIWindow({
                     <>
                       <RespostaCoreAI texto={t.answer} turno={i} />
                       {"ajuda" in t && t.ajuda && <AjudaCoreAI achados={t.ajuda} />}
+                      {"projetos" in t && t.projetos && <ListaProjetos linhas={t.projetos} />}
+                      {"tarefas" in t && t.tarefas && <ListaTarefas linhas={t.tarefas} />}
                       {"lista" in t && t.lista && (
                         <ListaLeads
                           linhas={t.lista.linhas}
