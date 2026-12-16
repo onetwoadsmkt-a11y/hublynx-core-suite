@@ -374,3 +374,4 @@
 - Cliente (`CoreAIWindow`): manda `estado` (última lista + filtros, lead selecionado, último módulo). Se a função instalada for antiga (sem `roteador` na resposta), volta às regras locais (regex).
 - Migração 52: `core_ai_feedback` (👍/👎 + comentário; admin lê em Configurações › Core AI › Avaliações) e categoria `glossary` em `core_ai_knowledge` (entra no roteador e na análise).
 - Deploy da função: substituir index.ts e engine.ts e ADICIONAR router.ts no editor do Supabase.
+- Deploy de 16/12/2026: o index.ts do painel recebeu o pacote único gerado por `esbuild backend/core-ai/core-ai-chat/index.ts --bundle --format=esm --external:npm:* --minify-whitespace --minify-syntax --charset=utf8` (inclui engine.ts e router.ts; o engine.ts antigo do painel fica sem uso). O código-fonte de verdade continua nos três arquivos do repositório.
