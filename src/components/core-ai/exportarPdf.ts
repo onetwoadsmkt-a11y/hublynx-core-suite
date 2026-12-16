@@ -1,8 +1,9 @@
 // 15/12/2026: exporta a conversa (ou uma resposta) do Core AI em PDF, com os gráficos desenhados no chat.
 import jsPDF from "jspdf";
 import { partesDaResposta } from "./grafico";
+import { rotuloTemp, type LeadLinha } from "./lista";
 
-type Turno = { question: string; answer: string };
+type Turno = { question: string; answer: string; lista?: { linhas: LeadLinha[] } };
 
 async function svgParaPng(svg: SVGSVGElement): Promise<{ url: string; w: number; h: number } | null> {
   try {
@@ -138,6 +139,41 @@ export async function exportarCoreAIPdf(turnos: Turno[], raiz: HTMLElement | nul
         }
       }
       y += 4;
+    }
+    // lista de leads da resposta (até 500 linhas no PDF; a lista completa sai em Excel/CSV)
+    if (t.lista?.linhas.length) {
+      const colunas: [string, number][] = [["Lead", 0.3], ["Etapa", 0.22], ["Class.", 0.1], ["Próxima ação", 0.38]];
+      const cab = () => {
+        novaPagina(7);
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(8.5);
+        pdf.setFillColor(236, 244, 242);
+        pdf.rect(M, y - 3.6, largura, 5.2, "F");
+        let x = M + 1;
+        for (const [c, w] of colunas) { pdf.text(limpar(c), x, y); x += largura * w; }
+        y += 5;
+        pdf.setFont("helvetica", "normal");
+      };
+      cab();
+      for (const l of t.lista.linhas.slice(0, 500)) {
+        if (y + 4.4 > A - 14) { pdf.addPage(); y = M; cab(); }
+        const prox = [l.acao_vencida ? "VENCIDA" : "", l.proxima_acao ?? "", l.proxima_acao_em ? new Date(l.proxima_acao_em).toLocaleDateString("pt-BR") : ""].filter(Boolean).join(" · ") || "sem próxima ação";
+        const cels = [l.nome, l.etapa ?? "", rotuloTemp(l.classificacao), prox];
+        let x = M + 1;
+        cels.forEach((v, k) => {
+          const w = largura * colunas[k][1] - 2;
+          const txt = pdf.splitTextToSize(limpar(String(v)), w)[0] ?? "";
+          if (k === 3 && l.acao_vencida) pdf.setTextColor(185, 28, 28);
+          pdf.text(txt, x, y);
+          pdf.setTextColor(16, 42, 52);
+          x += largura * colunas[k][1];
+        });
+        y += 4.4;
+      }
+      if (t.lista.linhas.length > 500) {
+        pdf.text(`+ ${t.lista.linhas.length - 500} leads (baixe a lista completa em Excel/CSV no chat).`, M, y);
+        y += 4.4;
+      }
     }
     y += 3;
     novaPagina(4);

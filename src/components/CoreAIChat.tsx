@@ -3,6 +3,7 @@ import { useCoreAI } from "@/hooks/useCoreAI";
 import { supabase } from "@/integrations/supabase/client";
 import { coreAiErrorMessage } from "@/lib/ai/ai-error";
 import { CoreAIWindow, type RequestChat } from "./CoreAIWindow";
+import type { Catalogo, FiltrosLista, LeadLinha } from "./core-ai/lista";
 async function search(term: string, signal: AbortSignal) {
   const { data, error } = await (supabase as any)
     .rpc("core_ai_lookup", { search_name: term })
@@ -21,5 +22,18 @@ export function CoreAIChat() {
     if (error) throw new Error(await coreAiErrorMessage(error));
     return data?.analysis;
   }
-  return <CoreAIWindow key={org} ask={ask} search={search} />;
+  async function listar(filtros: FiltrosLista): Promise<LeadLinha[]> {
+    const { data, error } = await (supabase as any).rpc("core_ai_list_leads", { p_org: org, filtros });
+    if (error) {
+      if (/core_ai_list_leads|function|does not exist/i.test(error.message ?? ""))
+        throw new Error("Lista de leads indisponível: rode a migração 48 no Supabase.");
+      throw new Error("Não foi possível buscar os leads. Tente novamente.");
+    }
+    return (data ?? []).map((r: LeadLinha) => ({ ...r, valor: r.valor == null ? null : Number(r.valor), total: Number(r.total) }));
+  }
+  async function catalogo(): Promise<Catalogo> {
+    const { data } = await (supabase as any).rpc("core_ai_list_catalog", { p_org: org });
+    return data ?? [];
+  }
+  return <CoreAIWindow key={org} ask={ask} search={search} listar={listar} catalogo={catalogo} />;
 }

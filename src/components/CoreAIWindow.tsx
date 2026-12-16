@@ -12,6 +12,8 @@ import {
   FileDown,
 } from "lucide-react";
 import { partesDaResposta } from "./core-ai/grafico";
+import { combinar, continuaLista, filtrosDaPergunta, pedeLista, resumoLista, type Catalogo, type FiltrosLista, type LeadLinha } from "./core-ai/lista";
+import { ListaLeads } from "./core-ai/ListaLeads";
 // gráficos (recharts) e PDF (jspdf) só carregam quando usados: o chat está em todas as telas
 const GraficoCoreAI = lazy(() => import("./core-ai/GraficoCoreAI").then((m) => ({ default: m.GraficoCoreAI })));
 
@@ -51,7 +53,7 @@ const detail = (lead: Lead) =>
   ]
     .filter(Boolean)
     .join(" · ");
-type Entry = Turn & { lead?: Lead | null; second?: Lead };
+type Entry = Turn & { lead?: Lead | null; second?: Lead; lista?: { filtros: FiltrosLista; linhas: LeadLinha[] } };
 type Choice = {
   message: string;
   terms: string[];
@@ -69,13 +71,19 @@ export type RequestChat = {
 type Adapter = {
   ask: (request: RequestChat) => Promise<string>;
   search: (term: string, signal: AbortSignal) => Promise<Lead[]>;
+  /** listas de leads montadas pelo Core (sem IA) */
+  listar?: (filtros: FiltrosLista) => Promise<LeadLinha[]>;
+  catalogo?: () => Promise<Catalogo>;
   subtitle?: string;
 };
 export function CoreAIWindow({
   ask,
   search,
+  listar,
+  catalogo,
   subtitle = "Assistente comercial",
 }: Adapter) {
+  const catalogoCache = useRef<Catalogo | null>(null);
   const [large, setLarge] = useState(false);
   const [turns, setTurns] = useState<Entry[]>([]);
   const [choice, setChoice] = useState<Choice | null>(null);
@@ -159,8 +167,17 @@ export function CoreAIWindow({
   }
   const ready = !choice && (!!selected || !name.trim());
   useEffect(() => {
-    if (open && scroll.current && (turns.length || pending || error || choice))
-      scroll.current.scrollTop = scroll.current.scrollHeight;
+    if (!open || !scroll.current || !(turns.length || pending || error || choice)) return;
+    // lista longa: mostra o começo da resposta (resumo + primeiros leads), não o fim da lista
+    const ultimo = turns[turns.length - 1];
+    if (!pending && !error && !choice && ultimo?.lista?.linhas.length) {
+      const el = scroll.current.querySelector<HTMLElement>(`[data-turno="${turns.length - 1}"]`);
+      if (el) {
+        scroll.current.scrollTop = el.offsetTop - scroll.current.offsetTop - 8;
+        return;
+      }
+    }
+    scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [open, pending, turns.length, error, choice]);
   function close() {
     setOpen(false);
@@ -174,6 +191,33 @@ export function CoreAIWindow({
   ) {
     const message = value.trim();
     if (busy || !message || (!ready && !refs)) return;
+    // lista de leads: o próprio Core busca no banco (nomes e contatos não vão para a IA)
+    const ultimaLista = [...turns].reverse().find((t) => t.lista)?.lista;
+    if (listar && !refs && (pedeLista(message) || (ultimaLista && continuaLista(message)))) {
+      setBusy(true);
+      setPending(message);
+      setLooking(true);
+      setError("");
+      setQuestion("");
+      try {
+        if (!catalogoCache.current && catalogo) catalogoCache.current = await catalogo().catch(() => []);
+        const novos = filtrosDaPergunta(message, catalogoCache.current ?? []);
+        const filtros = combinar(ultimaLista?.filtros, novos, !!ultimaLista && continuaLista(message));
+        const linhas = await listar(filtros);
+        setTurns((prev) =>
+          [...prev, { question: message, answer: resumoLista(filtros, linhas), lista: { filtros, linhas } }].slice(-30),
+        );
+      } catch (e) {
+        setQuestion(message);
+        setError(e instanceof Error && e.message ? e.message : "Não foi possível buscar os leads. Tente novamente.");
+      } finally {
+        setLooking(false);
+        setPending("");
+        setBusy(false);
+        requestAnimationFrame(() => textarea.current?.focus());
+      }
+      return;
+    }
     const terms = refs ?? references(message);
     setBusy(true);
     setChoice(null);
@@ -486,13 +530,14 @@ export function CoreAIWindow({
                 <p className="mb-4 mt-1 text-sm text-slate-600">
                   {selected
                     ? "Pergunte sobre este lead, o Kanban ou sua estratégia comercial."
-                    : "Peça uma análise pelo nome, telefone ou e-mail. Você também pode comparar dois leads ou consultar o Kanban."}
+                    : "Peça uma análise pelo nome, telefone ou e-mail, compare dois leads, consulte o Kanban ou peça listas (ex.: “quais leads estão em reunião realizada?”)."}
                 </p>
                 {[
                   selected
                     ? "Qual é o próximo passo para este lead?"
                     : "Busque o lead ",
                   "Onde há mais ações vencidas no Kanban?",
+                  ...(listar ? ["Quais leads quentes estão sem próxima ação?"] : []),
                 ].map((h) => (
                   <button
                     type="button"
@@ -522,7 +567,7 @@ export function CoreAIWindow({
                   ]
                 : []),
             ].map((t, i) => (
-              <div key={i} className="space-y-3">
+              <div key={i} data-turno={i} className="space-y-3">
                 <p className="ml-auto w-fit max-w-[88%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-[#00594d] px-4 py-2.5 text-white">
                   {t.lead && (
                     <span className="block text-xs font-semibold text-emerald-100">
@@ -549,7 +594,17 @@ export function CoreAIWindow({
                     )}
                   </div>
                   {t.answer ? (
-                    <RespostaCoreAI texto={t.answer} turno={i} />
+                    <>
+                      <RespostaCoreAI texto={t.answer} turno={i} />
+                      {"lista" in t && t.lista && (
+                        <ListaLeads
+                          linhas={t.lista.linhas}
+                          onAnalisar={(l) =>
+                            choose({ id: l.id, name: l.nome, city: l.cidade, state: l.estado, stage: l.etapa })
+                          }
+                        />
+                      )}
+                    </>
                   ) : (
                     <div>{looking ? "Buscando no CRM…" : "Analisando…"}</div>
                   )}
