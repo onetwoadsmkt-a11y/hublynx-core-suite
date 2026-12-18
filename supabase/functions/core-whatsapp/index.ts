@@ -157,6 +157,26 @@ Deno.serve(async req=>{
     if(member.role!=="org_admin"){
       check(await read(db.from("user_module_permissions").select("id").eq("organization_id",org).eq("user_id",user.id).eq("module_id",mod).eq("can_access",true).maybeSingle()));
     }
+    if(b.action==="clearPreview" || b.action==="clearHistory"){
+      check(member.role==="org_admin","Somente administradores da empresa podem limpar o histórico.");
+      const phone=b.phone;
+      check(typeof phone==="string" && /^\d{8,15}$/.test(phone),"Selecione uma conversa individual.");
+      const messages=()=>db.from("core_wa_messages");
+      if(b.action==="clearPreview"){
+        const {data,count,error}=await messages().select("id",{count:"exact"})
+          .eq("organization_id",org).eq("phone",phone).order("id",{ascending:false}).limit(1);
+        check(!error && data?.[0] && count,"Não há histórico disponível para limpar.");
+        return reply({through:data[0].id,count});
+      }
+      check(b.confirm===true && Number.isSafeInteger(b.through) && b.through>0,"Confirme a limpeza do histórico.");
+      const marker=await read(messages().select("id").eq("organization_id",org).eq("phone",phone).eq("id",b.through).maybeSingle());
+      check(marker,"O histórico mudou. Atualize a conversa e tente novamente.");
+      // Keep messages received while the confirmation was open.
+      const {count,error}=await messages().delete({count:"exact"})
+        .eq("organization_id",org).eq("phone",phone).lte("id",b.through);
+      check(!error && count,"Não foi possível limpar o histórico. Atualize a conversa.");
+      return reply({ok:true,count});
+    }
     if(b.action==="load") return reply({...c,available:true});
     if(b.action==="save" && b.enabled===false){
       await update(org,{enabled:false});
