@@ -1,3 +1,4 @@
+import { TemplatePicker } from "./WhatsAppTools";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Trash2, MessageCirclePlus, MessagesSquare, Search, Send, UserRound } from "lucide-react";
@@ -63,10 +64,10 @@ export function Inbox(props:Props){
     </div>}
   </div>;
 }
-function Conversation({org,api,connected,peer,back}:Props & {peer:Person;back:()=>void}){
+export function Conversation({org,api,connected,peer,back,lead}:Props & {peer:Person;back:()=>void;lead?:Lead & {city?:string;company?:string}}){
   const {phone}=peer;
   const access=useOrgAccess();
-  const crm=access.hasModule("crm");
+  const crm=!lead && access.hasModule("crm");
   const [preview,setPreview]=useState<{through:number;count:number}|null>(null);
   const [seconds,setSeconds]=useState(6);
   const [notice,setNotice]=useState("");
@@ -125,22 +126,37 @@ function Conversation({org,api,connected,peer,back}:Props & {peer:Person;back:()
     const timer=window.setTimeout(()=>setNotice(""),4500);
     return ()=>window.clearTimeout(timer);
   },[notice]);
+  async function insertTemplate(body:string){
+    let contact=lead;
+    if(!contact && access.hasModule("crm")){
+      try{contact=(await api(org,"linked",{phone})).lead;}catch{/* Use the WhatsApp name only. */}
+    }
+    const name=contact?.name||peer.contact||"";
+    const values:Record<string,string>={nome:name,primeiro_nome:name.trim().split(/\s+/)[0],telefone:phone,cidade:contact?.city||"",empresa:contact?.company||""};
+    const text=body.replace(/\{\s*([a-z_]+)\s*\}/gi,(label,key)=>Object.hasOwn(values,key)&&values[key]?values[key]:label);
+    setDraft(prev=>(prev?prev+"\n":"")+text);
+    if(/\{[a-z_]+\}/i.test(text))toast.info("Complete os campos entre chaves antes de enviar.");
+  }
   async function send(){
     if(!connected || sending || !draft.trim()) return;
+    if(/\{\s*(primeiro_nome|nome|empresa|cidade|telefone)\s*\}/i.test(draft)) return toast.error("Preencha os campos do modelo antes de enviar.");
+    if(draft.length>4096) return toast.error("Reduza a mensagem para até 4.096 caracteres.");
     setSending(true);
     try{
-      await api(org,"send",{phone,text:draft.trim()});
+      const result=await api(org,"send",{phone,text:draft.trim(),leadId:lead?.id});
+      if(!result.ok) throw new Error("Envio não confirmado. Verifique a conexão.");
+      if(result.warning) toast.warning(result.warning);
       setDraft("");stick.current=true;
       await Promise.all([qc.invalidateQueries({queryKey:["wa-history",org,phone]}),qc.invalidateQueries({queryKey:["wa-list",org]})]);
     }catch(e){toast.error(e instanceof Error?e.message:"Confira o envio no WhatsApp.");}
     finally{setSending(false);}
   }
-  return <section className="flex min-h-0 min-w-0 flex-col">
+  return <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-card text-card-foreground">
     <header className="flex items-center gap-2 border-b p-3">
-      <Button variant="ghost" size="icon" className="md:hidden" aria-label="Voltar" onClick={back}><ArrowLeft className="size-4"/></Button>
+      {!lead&&<Button variant="ghost" size="icon" className="md:hidden" aria-label="Voltar" onClick={back}><ArrowLeft className="size-4"/></Button>}
       <div className="min-w-0 flex-1"><h2 className="truncate text-sm font-semibold">{peer.contact||"+"+phone}</h2>{peer.contact&&<p className="text-xs text-muted-foreground">+{phone}</p>}</div>
       {crm&&<Button variant="outline" size="sm" onClick={()=>setShow(!show)}><UserRound className="mr-1 size-4"/>Lead</Button>}
-      {access.role==="org_admin"&&<Button variant="ghost" size="sm" className="shrink-0 gap-1.5 px-2 text-destructive hover:text-destructive" disabled={!!preview||clearing||sending||!history.data?.items.length} title="Limpar histórico" aria-label="Limpar histórico" onClick={requestClear}>
+      {!lead&&access.role==="org_admin"&&<Button variant="ghost" size="sm" className="shrink-0 gap-1.5 px-2 text-destructive hover:text-destructive" disabled={!!preview||clearing||sending||!history.data?.items.length} title="Limpar histórico" aria-label="Limpar histórico" onClick={requestClear}>
         <Trash2 className="size-4"/><span className="hidden lg:inline">Limpar histórico</span>
       </Button>}
     </header>
@@ -159,7 +175,8 @@ function Conversation({org,api,connected,peer,back}:Props & {peer:Person;back:()
         <time className="mt-1 block text-right text-[10px] opacity-75" dateTime={m.sent_at}>{stamp(m.sent_at)}</time>
       </div>)}
     </div>
-    <div className="flex items-end gap-2 border-t p-3">
+    <div className="border-t px-3 pt-2"><TemplatePicker org={org} disabled={sending} onPick={insertTemplate}/></div>
+    <div className="flex items-end gap-2 p-3">
       <Textarea className="max-h-32 min-h-11 resize-none" rows={2} maxLength={4096} value={draft} disabled={sending||!connected} placeholder={connected?"Escreva uma mensagem":"Conecte o aparelho em Configurações"} aria-label="Mensagem" onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing&&window.matchMedia("(pointer:fine)").matches){e.preventDefault();void send();}}}/>
       <Button size="icon" disabled={!connected||sending||!draft.trim()} aria-label="Enviar mensagem" onClick={send}><Send className="size-4"/></Button>
     </div>

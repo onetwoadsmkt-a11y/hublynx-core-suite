@@ -3,19 +3,13 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { QrCode, RefreshCw, Smartphone, CalendarClock } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { api, Models, Notice } from "./WhatsAppTools";
 import { useOrgAccess } from "@/hooks/useOrgAccess";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 
-async function api(org:string,action:string,fields:Record<string,unknown>={}) {
-  const {data,error}=await supabase.functions.invoke("core-whatsapp",{body:{org,action,...fields}});
-  if(error || !data) throw new Error("Não foi possível acessar o serviço de WhatsApp. Tente novamente.");
-  if(data.error) throw new Error(data.error);
-  return data;
-}
 const errorText=(e:unknown)=>e instanceof Error?e.message:"Não foi possível concluir.";
 function localTime(value:string|null){
   return value?new Date(Date.parse(value)-10800000).toISOString().slice(0,16):"";
@@ -65,6 +59,7 @@ function Workspace({org}:{org:string}){
   if(cfg.isPending) return <p>Carregando WhatsApp…</p>;
   if(cfg.error) return <p role="alert">{errorText(cfg.error)}</p>;
   if(!cfg.data.available) return <Card className="p-5">WhatsApp ainda não habilitado para esta empresa.</Card>;
+  if(!cfg.data.acknowledged) return <Notice org={org} reload={cfg.refetch}/>;
   if(!cfg.data.configured) return <Card className="p-5">Aguardando vínculo da instância {cfg.data.instance} pela administração da Hublynx.</Card>;
   return <Controls org={org} config={cfg.data} reload={async()=>{await cfg.refetch();}}/>;
 }
@@ -106,8 +101,9 @@ function Controls({org,config,reload}:{org:string;config:Settings;reload:()=>Pro
   const label=!scheduled?"Desativado":now<Date.parse(config.starts_at||"")?"Agendado":connected?"Ativo":"Sem conexão confirmada";
   return <>
     <nav className="flex gap-1 overflow-x-auto border-b" aria-label="Atendimento">
-      {["Conversas","Automações","Configurações"].map(t=><button key={t} aria-pressed={t===tab} onClick={()=>{setTab(t);setQr("");}} className={"border-b-2 px-2 py-3 text-sm sm:px-5 "+(t===tab?"border-primary font-semibold":"border-transparent text-muted-foreground")}>{t}</button>)}
+      {["Conversas","Modelos","Automações","Configurações"].map(t=><button key={t} aria-pressed={t===tab} onClick={()=>{setTab(t);setQr("");}} className={"border-b-2 px-2 py-3 text-sm sm:px-5 "+(t===tab?"border-primary font-semibold":"border-transparent text-muted-foreground")}>{t}</button>)}
     </nav>
+    {tab==="Modelos"&&<Models org={org}/>}
     {tab==="Conversas"&&<Inbox org={org} api={api} connected={connected}/>}
     {tab==="Configurações"&&<Card className="space-y-4 p-5">
       <div className="flex flex-wrap items-center gap-3">

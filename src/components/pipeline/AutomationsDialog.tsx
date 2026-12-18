@@ -1,3 +1,4 @@
+import { KanbanPicker } from "@/components/WhatsAppTools";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -500,6 +501,7 @@ function AutomationEditor({
                 {a.type === "send_whatsapp" && (
                   <div className="space-y-2 text-xs">
                     <p className="font-medium">Somente para o telefone deste lead, na entrada individual.</p>
+                    <KanbanPicker onPick={text=>setAct(i,{...a,text:a.text?a.text+"\n"+text:text})}/>
                     <Textarea rows={4} aria-label="Mensagem de WhatsApp" maxLength={4096} value={a.text} placeholder="Olá, {primeiro_nome}! Recebemos seu contato." onChange={e=>setAct(i,{...a,text:e.target.value})}/>
                     <div className="flex flex-wrap gap-1">
                       {["primeiro_nome","nome","empresa","cidade","etapa","responsavel"].map(v=><button type="button" key={v} className="rounded border px-2 py-1 hover:bg-muted" onClick={()=>setAct(i,{...a,text:(a.text+"{"+v+"}").slice(0,4096)})}>{"{"+v+"}"}</button>)}

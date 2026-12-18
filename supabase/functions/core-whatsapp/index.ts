@@ -177,7 +177,51 @@ Deno.serve(async req=>{
       check(!error && count,"Não foi possível limpar o histórico. Atualize a conversa.");
       return reply({ok:true,count});
     }
-    if(b.action==="load") return reply({...c,available:true});
+    async function requireCRM(){
+      const crm=await read(db.from("modules").select("id").eq("code","crm").eq("active",true).single());
+      check(await read(db.from("organization_modules").select("id").eq("organization_id",org).eq("module_id",crm.id).eq("enabled",true).maybeSingle()));
+      if(member.role!=="org_admin") check(await read(db.from("user_module_permissions").select("id").eq("organization_id",org).eq("user_id",user.id).eq("module_id",crm.id).eq("can_access",true).maybeSingle()));
+    }
+    if(b.action==="acknowledge"){
+      check(b.accept===true,"Confirme a ciência do uso da API não oficial.");
+      const {error}=await db.from("core_wa_acknowledgements").insert({user_id:user.id});
+      if(error && error.code!=="23505") throw new Error("DB");
+      return reply({ok:true});
+    }
+    if(["load","send","pair","save"].includes(b.action)){
+      const ack=await read(db.from("core_wa_acknowledgements").select("accepted_at").eq("user_id",user.id).maybeSingle());
+      if(b.action==="load") return reply({...c,available:true,acknowledged:!!ack});
+      if(b.action!=="save" || b.enabled!==false) check(ack,"Confirme o aviso da API não oficial em Atendimento.");
+    }
+    if(b.action==="templates"){
+      return reply({items:await read(db.from("core_wa_templates").select("id,title,body").eq("organization_id",org).order("title"))});
+    }
+    if(["saveTemplate","deleteTemplate"].includes(b.action)){
+      check(member.role==="org_admin","Somente administradores podem alterar modelos da empresa.");
+      const table=()=>db.from("core_wa_templates");
+      if(b.action==="deleteTemplate"){
+        check(typeof b.id==="string");
+        await read(table().delete().eq("organization_id",org).eq("id",b.id).select("id").single());
+      } else {
+        check(typeof b.title==="string" && b.title.trim() && b.title.length<=80 && typeof b.body==="string" && b.body.trim() && b.body.length<=4096,"Preencha o título e a mensagem.");
+        const values={title:b.title.trim(),body:b.body.trim()};
+        const mutation=b.id?table().update(values).eq("organization_id",org).eq("id",b.id):table().insert({...values,organization_id:org});
+        const {error}=await mutation.select("id").single();
+        check(!error,error?.code==="23505"?"Este título já está em uso.":"Não foi possível salvar o modelo.");
+      }
+      return reply({ok:true});
+    }
+    async function getRecipient(id:string){
+      await requireCRM();
+      const lead=await read(db.from("leads").select("id,name,phone,company,city").eq("organization_id",org).eq("id",id).maybeSingle());
+      check(lead,"Lead indisponível nesta empresa.");
+      const number=leadNumber(lead.phone);
+      check(number,"Cadastre um telefone válido com DDD no lead.");
+      const conflict=await read(db.from("core_wa_links").select("lead_id").eq("organization_id",org).eq("phone",number).maybeSingle());
+      check(!conflict || conflict.lead_id===lead.id,"Este telefone está vinculado a outro lead. Confira o vínculo em Atendimento.");
+      return {...lead,phone:number};
+    }
+    if(b.action==="recipient") return reply({lead:await getRecipient(b.leadId)});
     if(b.action==="save" && b.enabled===false){
       await update(org,{enabled:false});
       return reply({ok:true});
@@ -199,13 +243,17 @@ Deno.serve(async req=>{
       }
       if(b.action==="send"){
         check(typeof b.text==="string" && b.text.trim() && b.text.length<=4096,"Digite uma mensagem de até 4.096 caracteres.");
-        await sendText(c,token,phone,b.text.trim());
+        const target=b.leadId?await getRecipient(b.leadId):null;
+        if(target) check(target.phone===phone,"Telefone alterado. Reabra o chat antes de enviar.");
+        const address=await sendText(c,token,phone,b.text.trim());
+        if(target){
+          const {error}=await db.from("core_wa_links").upsert({organization_id:org,phone:address,lead_id:target.id},{onConflict:"organization_id,phone",ignoreDuplicates:true});
+          if(error) return reply({ok:true,warning:"Mensagem enviada. Confira o vínculo no Atendimento."});
+        }
         return reply({ok:true});
       }
-      const crm=await read(db.from("modules").select("id").eq("code","crm").eq("active",true).single());
-      check(await read(db.from("organization_modules").select("id").eq("organization_id",org).eq("module_id",crm.id).eq("enabled",true).maybeSingle()));
-      if(member.role!=="org_admin") check(await read(db.from("user_module_permissions").select("id").eq("organization_id",org).eq("user_id",user.id).eq("module_id",crm.id).eq("can_access",true).maybeSingle()));
-      const leads=()=>db.from("leads").select("id,name,phone").eq("organization_id",org);
+      await requireCRM();
+      const leads=()=>db.from("leads").select("id,name,phone,city,company").eq("organization_id",org);
       const links=()=>db.from("core_wa_links");
       if(b.action==="leads"){
         const term=String(b.term??"").replace(/[^\p{L}\p{N} ]/gu,"").trim().slice(0,80);

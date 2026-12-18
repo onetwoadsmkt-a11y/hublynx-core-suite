@@ -1,3 +1,4 @@
+import { LeadChatButton } from "@/components/LeadChat";
 import { useEffect, useState } from "react";
 import { useLeadSelection } from "@/components/pipeline/BulkDeleteLeads";
 import { DuplicateBadge } from "@/components/pipeline/DuplicateLeadDialog";
@@ -416,6 +417,7 @@ export function LeadCard({
       )}
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {!selecting && !overlay && <LeadChatButton id={lead.id} name={lead.name}/>}
         {layout.value && value && (
           <Badge variant="secondary" className="h-5 px-1.5 text-[10px] font-semibold">
             {value}

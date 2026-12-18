@@ -1,3 +1,4 @@
+import { LeadChat, useLeadChatAccess } from "@/components/LeadChat";
 import "@/components/core-ai.css";
 import { LeadJourneyButton } from "@/components/pipeline/LeadJourneyButton";
 import { DuplicateBadge } from "@/components/pipeline/DuplicateLeadDialog";
@@ -129,6 +130,7 @@ export function LeadDrawer({
   const moveFn = useServerFn(moveLead);
   const allStagesFn = useServerFn(listAllStages);
   const { activeOrganizationId } = useWorkspace();
+  const chatOrg=useLeadChatAccess();
   const coreAI = useCoreAI();
   const reserveAiFn = useServerFn(reserveCoreAi);
   const refundAiFn = useServerFn(refundCoreAi);
@@ -853,14 +855,18 @@ export function LeadDrawer({
               {/* Coluna direita: agendamentos / arquivos / UTM */}
               <aside className="border-t lg:min-h-0 lg:border-l lg:border-t-0">
                 <div className="px-4 py-4 lg:h-full lg:min-h-0 lg:overflow-y-auto">
-                  <Tabs value={sideTab} onValueChange={setSideTab}>
-                    <TabsList className="lead-gradient-card grid h-11 w-full grid-cols-3 rounded-xl p-1 [&>button]:rounded-lg [&>button]:font-semibold [&>button]:text-[var(--band-sub)] [&>button[data-state=active]]:bg-[var(--band-cta-bg)] [&>button[data-state=active]]:text-[var(--band-cta-fg)]">
+                  <Tabs value={sideTab==="chat"&&!chatOrg?"tarefas":sideTab} onValueChange={setSideTab}>
+                    <TabsList style={{gridTemplateColumns:chatOrg?"repeat(4,minmax(0,1fr))":"repeat(3,minmax(0,1fr))"}} className="lead-gradient-card grid h-11 w-full [&>button]:text-xs [&>button]:px-1 rounded-xl p-1 [&>button]:rounded-lg [&>button]:font-semibold [&>button]:text-[var(--band-sub)] [&>button[data-state=active]]:bg-[var(--band-cta-bg)] [&>button[data-state=active]]:text-[var(--band-cta-fg)]">
                       <TabsTrigger value="tarefas">Tarefas</TabsTrigger>
+                      {chatOrg&&<TabsTrigger value="chat">Chat</TabsTrigger>}
                       <TabsTrigger value="arquivos">Arquivos</TabsTrigger>
                       <TabsTrigger value="utm">UTM</TabsTrigger>
                     </TabsList>
 
 
+                    {chatOrg&&<TabsContent value="chat" className="mt-3">
+                      <div className="flex h-[min(60dvh,560px)] min-h-[365px] flex-col overflow-hidden rounded-xl border bg-card text-card-foreground"><LeadChat id={lead.id}/></div>
+                    </TabsContent>}
                     <TabsContent value="tarefas" className="mt-4 space-y-3">
                       <Button className="w-full" onClick={() => setNewTaskOpen(true)}>
                         <Plus className="mr-1.5 h-4 w-4" /> Nova tarefa para este lead
