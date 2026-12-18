@@ -6,3 +6,7 @@ verify_jwt = false
 
 [functions.asaas-checkout]
 verify_jwt = false
+
+# JWT validado com getUser no painel, segredo de instância no webhook.
+[functions.core-whatsapp]
+verify_jwt = false

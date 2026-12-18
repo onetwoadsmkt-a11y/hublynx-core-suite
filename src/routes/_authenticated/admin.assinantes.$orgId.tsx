@@ -1,3 +1,4 @@
+import { WhatsAppAdmin } from "@/components/WhatsAppPanel";
 import { useEffect, useState, type ReactNode } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -111,6 +112,7 @@ function SubscriberPage() {
       <UsersTab d={d} />
       <SectionTitle n="4" title="Módulos ativos e Core AI" />
       <ModulesTab d={d} />
+      <WhatsAppAdmin key={d.org.id} org={d.org.id} />
       <SectionTitle n="5" title="Consumo" />
       <UsageTab d={d} />
     </div>
