@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Sparkles, Trash2, MessageCirclePlus, MessagesSquare, Search, Send, UserRound } from "lucide-react";
+import { ArrowLeft, Trash2, MessageCirclePlus, MessagesSquare, Search, Send, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { openLeadCard } from "@/components/pipeline/LeadCardHost";
 import { useOrgAccess } from "@/hooks/useOrgAccess";
@@ -8,49 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogFooter, AlertDialogTitle, AlertDialogDescription, AlertDialogCancel } from "@/components/ui/alert-dialog";
 import { Textarea } from "@/components/ui/textarea";
-
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { supabase } from "@/integrations/supabase/client";
-
-function HistoryLaunch({org}:{org:string}){
-  const [key,setKey]=useState("");
-  const [open,setOpen]=useState(false);
-  useEffect(()=>{
-    let alive=true;
-    void supabase.auth.getSession().then(({data})=>{
-      const user=data.session?.user.id;
-      if(!alive || !user) return;
-      const storageKey="core:wa:clear-history:v1:"+org+":"+user;
-      setKey(storageKey);
-      try{setOpen(localStorage.getItem(storageKey)!=="seen");}catch{setOpen(true);}
-    });
-    return ()=>{alive=false;};
-  },[org]);
-  function dismiss(){
-    setOpen(false);
-    try{if(key)localStorage.setItem(key,"seen");}catch{ /* Armazenamento local indisponível. */ }
-  }
-  return <>
-    <button type="button" onClick={()=>setOpen(true)} className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-1 text-xs font-medium text-primary" aria-label="Novidade do Atendimento"><Sparkles className="size-3.5"/>Novo</button>
-    <Dialog open={open} onOpenChange={next=>next?setOpen(true):dismiss()}>
-      <DialogContent className="w-[calc(100%-2rem)] max-w-md gap-5 overflow-hidden rounded-2xl p-6">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-primary"><Sparkles className="size-4"/>Novo no Atendimento</div>
-        <div className="space-y-2">
-          <DialogTitle className="text-2xl font-semibold tracking-tight">Limpe o histórico de uma conversa</DialogTitle>
-          <DialogDescription>Abra uma conversa e toque na lixeira ao lado de Lead. Antes de confirmar, confira o número e o total de mensagens.</DialogDescription>
-        </div>
-        <div aria-hidden="true" className="flex items-center gap-2 rounded-xl border bg-muted/40 p-3 text-xs">
-          <span className="grid size-8 place-items-center rounded-full bg-background"><UserRound className="size-4"/></span>
-          <span className="flex-1 font-medium">Contato</span>
-          <span className="rounded-md border bg-background px-2 py-1">Lead</span>
-          <span className="inline-flex items-center gap-1 rounded-md bg-destructive/10 px-2 py-1.5 text-destructive"><Trash2 className="size-4"/>Limpar histórico</span>
-        </div>
-        <p className="text-sm leading-relaxed"><strong>A exclusão é definitiva para toda a equipe no Core.</strong> As mensagens no celular, o cadastro do lead e as automações ficam preservados.</p>
-        <Button onClick={dismiss}>Ir para conversas</Button>
-      </DialogContent>
-    </Dialog>
-  </>;
-}
 
 type Api=(org:string,action:string,fields?:Record<string,unknown>)=>Promise<any>;
 type Person={phone:string;contact?:string};
@@ -66,7 +23,6 @@ function useDelayed(value:string){
 }
 export function Inbox(props:Props){
   const {org,api,connected}=props;
-  const admin=useOrgAccess().role==="org_admin";
   const [peer,select]=useState<Person|null>(null);
   const [query,setQuery]=useState("");
   const [page,setPage]=useState(0);
@@ -83,7 +39,7 @@ export function Inbox(props:Props){
   return <div className="grid h-[calc(100dvh-15rem)] min-h-[425px] overflow-hidden rounded-xl border bg-card md:grid-cols-[minmax(260px,32%)_1fr]">
     <aside className={(peer?"hidden md:flex":"flex")+" min-h-0 flex-col border-r"}>
       <div className="space-y-3 border-b p-4">
-        <div className="flex items-center justify-between"><div className="flex flex-wrap items-center gap-1.5"><b>Conversas</b>{admin&&<HistoryLaunch org={org}/>}</div>
+        <div className="flex items-center justify-between"><b>Conversas</b>
           <Button size="sm" variant="outline" onClick={()=>setCreating(!creating)}><MessageCirclePlus className="mr-2 size-4"/>Nova</Button>
         </div>
         {creating && <form className="flex gap-1" onSubmit={e=>{e.preventDefault();start();}}>
