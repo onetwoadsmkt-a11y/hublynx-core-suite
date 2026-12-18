@@ -1,3 +1,4 @@
+import { Inbox } from "@/components/WhatsAppInbox";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { QrCode, RefreshCw, Smartphone, CalendarClock } from "lucide-react";
@@ -53,7 +54,7 @@ export function WhatsAppPage(){
   const {activeOrg,hasModule,isLoading}=useOrgAccess();
   if(isLoading) return <p>Carregando atendimento…</p>;
   if(!activeOrg || activeOrg.support || activeOrg.readOnly || !hasModule("atendimento")) return <p>Entre com uma conta da empresa com permissão de Atendimento para gerenciar o WhatsApp.</p>;
-  return <section className="mx-auto max-w-4xl space-y-5">
+  return <section className="mx-auto max-w-7xl space-y-5">
     <div><p className="text-sm text-muted-foreground">{activeOrg.name} / Atendimento</p>
     <h1 className="text-2xl font-semibold tracking-tight">WhatsApp</h1></div>
     <Workspace key={activeOrg.id} org={activeOrg.id}/>
@@ -69,6 +70,7 @@ function Workspace({org}:{org:string}){
 }
 type Settings={instance:string;enabled:boolean;starts_at:string|null;ends_at:string|null;message:string;last_sent:string|null;last_error:string|null};
 function Controls({org,config,reload}:{org:string;config:Settings;reload:()=>Promise<void>}){
+  const [tab,setTab]=useState("Conversas");
   const [start,setStart]=useState(localTime(config.starts_at));
   const [end,setEnd]=useState(localTime(config.ends_at));
   const [message,setMessage]=useState(config.message || standard);
@@ -103,7 +105,11 @@ function Controls({org,config,reload}:{org:string;config:Settings;reload:()=>Pro
   const scheduled=config.enabled && now<Date.parse(config.ends_at||"");
   const label=!scheduled?"Desativado":now<Date.parse(config.starts_at||"")?"Agendado":connected?"Ativo":"Sem conexão confirmada";
   return <>
-    <Card className="space-y-4 p-5">
+    <nav className="flex gap-1 overflow-x-auto border-b" aria-label="Atendimento">
+      {["Conversas","Automações","Configurações"].map(t=><button key={t} aria-pressed={t===tab} onClick={()=>{setTab(t);setQr("");}} className={"border-b-2 px-2 py-3 text-sm sm:px-5 "+(t===tab?"border-primary font-semibold":"border-transparent text-muted-foreground")}>{t}</button>)}
+    </nav>
+    {tab==="Conversas"&&<Inbox org={org} api={api} connected={connected}/>}
+    {tab==="Configurações"&&<Card className="space-y-4 p-5">
       <div className="flex flex-wrap items-center gap-3">
         <Smartphone className="size-5"/>
         <div className="flex-1"><h2 className="font-semibold">{config.instance}</h2>
@@ -120,8 +126,8 @@ function Controls({org,config,reload}:{org:string;config:Settings;reload:()=>Pro
           <Button variant="outline" onClick={()=>setQr("")}>Ocultar código</Button>
         </div>
       </div>}
-    </Card>
-    <Card className="space-y-5 p-5">
+    </Card>}
+    {tab==="Automações"&&<Card className="space-y-5 p-5">
       <div className="flex flex-wrap items-center gap-2"><CalendarClock className="size-5"/><h2 className="flex-1 font-semibold">Aviso de férias</h2><span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">{label}</span></div>
       <p className="text-sm text-muted-foreground">Horário de Brasília. O aviso para no instante do retorno. Cada contato recebe até uma resposta a cada 24 horas em conversa individual.</p>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -136,6 +142,6 @@ function Controls({org,config,reload}:{org:string;config:Settings;reload:()=>Pro
         {scheduled && <Button variant="outline" disabled={!!busy} onClick={()=>run("pause")}>Pausar aviso</Button>}
         <Button disabled={!!busy || !connected || !start || !end || !message.trim()} onClick={()=>run("activate")}>{busy==="activate"?"Salvando…":scheduled?"Atualizar programação":"Salvar e ativar"}</Button>
       </div>
-    </Card>
+    </Card>}
   </>;
 }

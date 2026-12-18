@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { billingBlocked } from "../_shared/core-plans.ts";
-import { incoming } from "./rules.ts";
+import { incoming, parseMessage } from "./rules.ts";
 
 const base=Deno.env.get("SUPABASE_URL")!;
 const db=createClient(base,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
@@ -40,6 +40,26 @@ async function call(instance:string,token:string,path:string,method="GET",body?:
 }
 const update=(org:string,values:Record<string,unknown>)=>read(db.from("core_whatsapp").update(values).eq("organization_id",org));
 const secrets=async(org:string)=>JSON.parse(await read(db.rpc("core_wa_vault",{org})));
+async function ensureWebhook(instance:string,token:string,auth:string){
+    const evo=(path:string,method?:string,data?:unknown)=>call(instance,token,path,method,data);
+    const current=await evo("webhook/find");
+    check(!current?.url || current.url===hook,"Já existe outro webhook nessa instância. Confira antes de ativar.");
+    await evo("webhook/set","POST",{webhook:{url:hook,enabled:true,headers:{"x-core-hook":auth},byEvents:false,base64:false,events:["MESSAGES_UPSERT","SEND_MESSAGE"]}});
+    const verified=await evo("webhook/find");
+    check(verified?.enabled && verified.url===hook && verified.headers?.["x-core-hook"]===auth,"Não foi possível confirmar o webhook autenticado.");
+}
+async function record(org:string,message:Record<string,unknown>){
+  await read(db.from("core_wa_messages").upsert({...message,organization_id:org},{onConflict:"organization_id,phone,external_id",ignoreDuplicates:true}));
+}
+async function sendText(c:any,token:string,number:string,text:string){
+  const result=await call(c.instance,token,"message/sendText","POST",{number,text});
+  check(result?.key?.id,"Envio sem confirmação. Confira o WhatsApp antes de reenviar.");
+  const remote=result.key.remoteJid;
+  const phone=typeof remote==="string" && /^\d{8,15}@s\.whatsapp\.net$/.test(remote)?remote.split("@")[0]:number;
+  try{
+    await record(c.organization_id,{phone,external_id:result.key.id,outgoing:true,body:text,sent_at:new Date().toISOString()});
+  }catch{throw new Problem("A API aceitou o envio. Falha ao salvar o histórico. Evite reenviar.");}
+}
 async function event(req:Request,b:any){
   const secret=req.headers.get("x-core-hook");
   if(!secret || typeof b.instance!=="string") return reply({},401);
@@ -48,13 +68,16 @@ async function event(req:Request,b:any){
   const org=c.organization_id;
   const {token,auth}=await secrets(org);
   if(auth!==secret) return reply({},401);
+  const message=parseMessage(b);
+  if(!message || !await permitted(org)) return reply({ok:true});
+  await record(org,message);
   const number=incoming(b,c);
-  if(!number || !await permitted(org)) return reply({ok:true});
+  if(!number) return reply({ok:true});
   const contact=await digest(auth+":"+number);
   if(!await read(db.rpc("core_wa_claim",{org,contact,expected_message:c.message}))) return reply({ok:true});
   const now=new Date().toISOString();
   try {
-    await call(c.instance,token,"message/sendText","POST",{number,text:c.message});
+    await sendText(c,token,number,c.message);
   } catch {
     await update(org,{last_event:now,last_error:now});
     return reply({ok:false},502);
@@ -81,7 +104,9 @@ Deno.serve(async req=>{
       check(typeof b.token==="string" && /^[\w.-]{16,180}$/.test(b.token),"Verifique o token da instância.");
       const state=await call(c.instance,b.token,"instance/connectionState");
       check(state?.instance?.instanceName===c.instance,"A instância não confere.");
-      await read(db.rpc("core_wa_vault",{org,replacement:JSON.stringify({token:b.token,auth:crypto.randomUUID()})}));
+      const secret=c.configured?(await secrets(org)).auth:crypto.randomUUID();
+      await ensureWebhook(c.instance,b.token,secret);
+      await read(db.rpc("core_wa_vault",{org,replacement:JSON.stringify({token:b.token,auth:secret})}));
       return reply({ok:true});
     }
     if(b.action==="admin"){
@@ -103,6 +128,44 @@ Deno.serve(async req=>{
     check(c.configured,"A administração precisa vincular o token da instância.");
     const {token,auth}=await secrets(org);
     const evo=(path:string,method?:string,data?:unknown)=>call(c.instance,token,path,method,data);
+    if(b.action==="inbox"){
+      const rows=await read(db.rpc("core_wa_inbox",{org,filter_text:String(b.search||"").trim().slice(0,100),skip_rows:Math.min(100000,Math.max(0,Number(b.offset)||0))}));
+      return reply({items:rows.slice(0,50),more:rows.length>50});
+    }
+    if(["history","send","link","leads","linked"].includes(b.action)){
+      const phone=b.phone;
+      check(typeof phone==="string" && /^\d{8,15}$/.test(phone),"Use o número com código do país e DDD.");
+      if(b.action==="history"){
+        const limit=Math.max(50,Math.min(500,Number(b.limit)||50));
+        const rows=await read(db.from("core_wa_messages").select("id,outgoing,body,sent_at").eq("organization_id",org).eq("phone",phone).order("sent_at",{ascending:false}).order("id",{ascending:false}).limit(limit+1));
+        return reply({items:rows.slice(0,limit).reverse(),more:rows.length>limit});
+      }
+      if(b.action==="send"){
+        check(typeof b.text==="string" && b.text.trim() && b.text.length<=4096,"Digite uma mensagem de até 4.096 caracteres.");
+        await sendText(c,token,phone,b.text.trim());
+        return reply({ok:true});
+      }
+      const crm=await read(db.from("modules").select("id").eq("code","crm").eq("active",true).single());
+      check(await read(db.from("organization_modules").select("id").eq("organization_id",org).eq("module_id",crm.id).eq("enabled",true).maybeSingle()));
+      if(member.role!=="org_admin") check(await read(db.from("user_module_permissions").select("id").eq("organization_id",org).eq("user_id",user.id).eq("module_id",crm.id).eq("can_access",true).maybeSingle()));
+      const leads=()=>db.from("leads").select("id,name,phone").eq("organization_id",org);
+      const links=()=>db.from("core_wa_links");
+      if(b.action==="leads"){
+        const term=String(b.term??"").replace(/[^\p{L}\p{N} ]/gu,"").trim().slice(0,80);
+        check(term.length>=2,"Digite pelo menos duas letras ou números.");
+        return reply({items:await read(leads().or("name.ilike.%"+term+"%,phone.ilike.%"+term+"%").order("name").limit(10))});
+      }
+      if(b.action==="linked"){
+        const link=await read(links().select("lead_id").eq("organization_id",org).eq("phone",phone).maybeSingle());
+        return reply({lead:link?await read(leads().eq("id",link.lead_id).maybeSingle()):null});
+      }
+      if(b.lead===null) await read(links().delete().eq("organization_id",org).eq("phone",phone));
+      else {
+        check(await read(leads().eq("id",b.lead).maybeSingle()),"Lead indisponível para esta empresa.");
+        await read(links().upsert({organization_id:org,phone,lead_id:b.lead}));
+      }
+      return reply({ok:true});
+    }
     if(b.action==="disconnect"){
       await update(org,{enabled:false});
       await evo("instance/logout","DELETE");
@@ -129,11 +192,7 @@ Deno.serve(async req=>{
     const start=Date.parse(b.start),end=Date.parse(b.end);
     check(start<end && end>Date.now(),"Confira o início e o retorno. O término deve estar no futuro.");
     check(typeof b.message==="string" && b.message.trim() && b.message.length<=1500,"Escreva uma mensagem de até 1.500 caracteres.");
-    const current=await evo("webhook/find");
-    check(!current?.url || current.url===hook,"Já existe outro webhook nessa instância. Confira antes de ativar.");
-    await evo("webhook/set","POST",{webhook:{url:hook,enabled:true,headers:{"x-core-hook":auth},byEvents:false,base64:false,events:["MESSAGES_UPSERT"]}});
-    const verified=await evo("webhook/find");
-    check(verified?.enabled && verified.url===hook && verified.headers?.["x-core-hook"]===auth,"Não foi possível confirmar o webhook autenticado.");
+    await ensureWebhook(c.instance,token,auth);
     await update(org,{enabled:true,starts_at:new Date(start).toISOString(),ends_at:new Date(end).toISOString(),message:b.message.trim()});
     return reply({ok:true});
   } catch(e){
