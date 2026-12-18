@@ -287,7 +287,7 @@ export const createLeadFromGoogleEvent = createServerFn({ method: "POST" })
 
     try {
       const { fireLeadAutomations } = await import("@/lib/automations/engine.server");
-      await fireLeadAutomations({ leadId, event: { kind: "enter" } });
+      await fireLeadAutomations({ leadId, singleStage: data.stageId ?? undefined, event: { kind: "enter" } });
     } catch {
       /* automações da etapa são opcionais */
     }

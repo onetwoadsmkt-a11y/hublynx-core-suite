@@ -269,7 +269,7 @@ export function LeadDrawer({
     : stages;
 
   const move = useMutation({
-    mutationFn: (stageId: string) => moveFn({ data: { id: lead!.id, stage_id: stageId } }),
+    mutationFn: (stageId: string) => moveFn({ data: { id: lead!.id, stage_id: stageId, individual: true } }),
     onSuccess: (_r, stageId) => {
       setStageNow(stageId);
       setPickedPipeline(null);

@@ -347,7 +347,7 @@ function PipelinePage() {
     }) => {
       const idx = v.ordered.indexOf(v.leadId);
       if (v.fromStage !== v.toStage) {
-        await moveFn({ data: { id: v.leadId, stage_id: v.toStage, position: idx } });
+        await moveFn({ data: { id: v.leadId, stage_id: v.toStage, position: idx, individual: true } });
       }
       const items = v.ordered
         .map((id, position) => ({ id, position }))
@@ -484,7 +484,7 @@ function PipelinePage() {
       leads: d.leads.map((l) => (l.id === lead.id ? ({ ...l, stage_id: stageId, position } as Lead) : l)),
     }));
     try {
-      await moveFn({ data: { id: lead.id, stage_id: stageId, position } });
+      await moveFn({ data: { id: lead.id, stage_id: stageId, position, individual: opts.quiet ? undefined : true } });
     } catch (e) {
       toast.error((e as Error).message);
       throw e;

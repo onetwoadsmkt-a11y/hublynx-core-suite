@@ -27,6 +27,7 @@ export type AutomationAction =
   | { type: "add_tag"; tag: string }
   | { type: "remove_tag"; tag: string }
   | { type: "set_temperature"; value: "quente" | "morno" | "frio" }
+  | { type: "send_whatsapp"; text: string }
   | { type: "send_email"; template_id: string }
   | { type: "create_task"; kind: "tarefa" | "reuniao" | "call" | "follow_up"; title: string; days: number; time: string; priority: "baixa" | "media" | "alta" | "critica"; duration: number }
   | { type: "add_note"; text: string };
@@ -206,4 +207,25 @@ export function describeTrigger(t: AutomationTrigger): string {
       return `${m} min após entrar na etapa`;
     }
   }
+}
+
+export type EntrySource = "individual" | "batch" | "indirect";
+
+export function hasDelivery(actions: AutomationAction[]) {
+  return actions.some(x=>x.type==="send_whatsapp" || x.type==="send_email");
+}
+export function stageMessageAllowed(source:EntrySource, trigger:AutomationTrigger, event:TriggerEvent, depth:number){
+  return source==="individual" && depth===0 && event.kind==="enter" &&
+    (trigger.type==="on_enter" || trigger.type==="on_enter_with_tag");
+}
+
+// Accept one Brazilian number (local DDD or +55) or an explicit international number.
+export function leadNumber(value?:string|null){
+  const raw=value?.trim()??"";
+  if(!/^\+?[0-9() .-]+$/.test(raw)) return null;
+  const digits=raw.replace(/\D/g,"");
+  if(raw.startsWith("+")&&!digits.startsWith("55")) return /^[1-9]\d{7,14}$/.test(digits)?digits:null;
+  const local=digits.length>=12 && digits.startsWith("55")?digits.slice(2):digits;
+  if(raw.startsWith("+") && digits.length<12) return null;
+  return /^[1-9]{2}[2-9]\d{7,8}$/.test(local) ? "55"+local : null;
 }

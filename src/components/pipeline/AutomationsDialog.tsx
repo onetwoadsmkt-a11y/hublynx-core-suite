@@ -21,7 +21,7 @@ import {
 } from "@/lib/automations/automations.functions";
 import { listAllStages } from "@/lib/pipeline/pipeline.functions";
 import {
-  describeTrigger, htmlToText, isHtmlBody, renderTemplate, sanitizeEmailHtml, TEMPLATE_VARS,
+  hasDelivery, describeTrigger, htmlToText, isHtmlBody, renderTemplate, sanitizeEmailHtml, TEMPLATE_VARS,
   type AutomationAction, type AutomationCondition, type AutomationTrigger, type LeadFacts,
 } from "@/lib/automations/rules";
 
@@ -60,6 +60,7 @@ const ACTION_OPTS: { v: AutomationAction["type"]; l: string }[] = [
   { v: "move_pipeline", l: "Enviar para outro pipeline" },
   { v: "add_tag", l: "Adicionar tag" },
   { v: "remove_tag", l: "Remover tag" },
+  { v: "send_whatsapp", l: "Enviar WhatsApp ao lead" },
   { v: "send_email", l: "Enviar e-mail (modelo)" },
   { v: "create_task", l: "Criar tarefa / agendamento" },
   { v: "set_temperature", l: "Mudar classificação do lead" },
@@ -77,6 +78,7 @@ function newAction(type: AutomationAction["type"], stages: PipelineStage[]): Aut
     case "move_stage": return { type, stage_id: stages[0]?.id ?? "" };
     case "move_pipeline": return { type, pipeline_id: "", stage_id: "" };
     case "add_tag": case "remove_tag": return { type, tag: "" };
+    case "send_whatsapp": return { type, text: "" };
     case "send_email": return { type, template_id: "" };
     case "create_task": return { type, kind: "follow_up", title: "Follow-up", days: 1, time: "10:00", priority: "media", duration: 30 };
     case "set_temperature": return { type, value: "quente" };
@@ -94,6 +96,7 @@ function actionSummary(a: AutomationAction, stages: PipelineStage[], templates: 
     }
     case "add_tag": return `Adicionar tag "${tagName(a.tag)}"`;
     case "remove_tag": return `Remover tag "${tagName(a.tag)}"`;
+    case "send_whatsapp": return "WhatsApp individual · "+a.text.slice(0,65);
     case "send_email": return `Enviar "${templates.find((t) => t.id === a.template_id)?.name ?? "modelo"}"`;
     case "create_task": return `${KINDS.find((k) => k.v === a.kind)?.l}: ${a.title} (+${a.days}d ${a.time})`;
     case "set_temperature": return `Classificação do lead: ${TEMPS.find((t) => t.v === a.value)?.l ?? a.value}`;
@@ -241,14 +244,14 @@ export function AutomationsDialog({
                             ))}
                           </ul>
                           <div className="flex justify-end gap-1">
-                            {a.active && (a.trigger?.type === "on_enter" || a.trigger?.type === "on_enter_with_tag") && (
+                            {a.active && !hasDelivery(a.actions??[]) && (a.trigger?.type === "on_enter" || a.trigger?.type === "on_enter_with_tag") && (
                               <Button size="sm" variant="ghost" className="mr-auto h-7 px-2 text-[11px]" disabled={applyNow.isPending}
                                 title="Roda nos leads que já estão nesta etapa (cada lead só uma vez)"
                                 onClick={() => { if (confirm(`Aplicar "${a.name}" aos leads que já estão em "${s.name}"? Só os que se encaixam nas condições; quem já recebeu não repete.`)) applyNow.mutate(a.id); }}>
                                 <Zap className="mr-1 h-3 w-3" /> Aplicar aos leads da etapa
                               </Button>
                             )}
-                            <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Duplicar" onClick={() => setDraft({ ...openEditDraft(a), id: undefined, name: `${a.name} (cópia)` })}><Copy className="h-3.5 w-3.5" /></Button>
+                            <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Duplicar" onClick={() => setDraft({ ...openEditDraft(a), active: hasDelivery(a.actions??[]) ? false : a.active, id: undefined, name: `${a.name} (cópia)` })}><Copy className="h-3.5 w-3.5" /></Button>
                             <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Editar" onClick={() => openEdit(a)}><Pencil className="h-3.5 w-3.5" /></Button>
                             <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" aria-label="Excluir" onClick={() => { if (confirm(`Excluir "${a.name}"?`)) remove.mutate(a.id); }}><Trash2 className="h-3.5 w-3.5" /></Button>
                           </div>
@@ -338,7 +341,11 @@ function AutomationEditor({
   onSave: () => void;
   onGoToEmails: () => void;
 }) {
-  const set = (p: Partial<Draft>) => setDraft({ ...draft, ...p });
+  const indexWA = draft.actions.findIndex(x=>x.type==="send_whatsapp");
+  const set = (p: Partial<Draft>) => {
+    const added = indexWA<0 && p.actions?.some(x=>x.type==="send_whatsapp");
+    setDraft({ ...draft, ...p, ...(added ? {active:false} : {}) });
+  };
   const t = draft.trigger;
   const minutes = t.type === "after_time" ? t.minutes : 0;
   const unit = minutes && minutes % 1440 === 0 ? "d" : minutes && minutes % 60 === 0 ? "h" : "m";
@@ -347,8 +354,10 @@ function AutomationEditor({
   const setCond = (i: number, c: AutomationCondition) => set({ conditions: draft.conditions.map((x, j) => (j === i ? c : x)) });
   const setAct = (i: number, a: AutomationAction) => set({ actions: draft.actions.map((x, j) => (j === i ? a : x)) });
   const stageName = stages.find((s) => s.id === draft.stageId)?.name ?? "";
-  const valid = draft.name.trim() && draft.actions.length > 0 &&
-    draft.actions.every((a) => (a.type === "move_stage" ? !!a.stage_id : a.type === "move_pipeline" ? !!a.pipeline_id && !!a.stage_id : a.type === "add_tag" || a.type === "remove_tag" ? !!a.tag : a.type === "send_email" ? !!a.template_id : a.type === "add_note" ? !!a.text.trim() : true)) &&
+  const entry = t.type==="on_enter" || t.type==="on_enter_with_tag";
+  const misplaced = indexWA>=0 && draft.actions.slice(0,indexWA).some(x=>x.type==="move_stage"||x.type==="move_pipeline");
+  const valid = (indexWA<0 || entry) && !misplaced && draft.name.trim() && draft.actions.length > 0 &&
+    draft.actions.every((a) => (a.type === "move_stage" ? !!a.stage_id : a.type === "move_pipeline" ? !!a.pipeline_id && !!a.stage_id : a.type === "add_tag" || a.type === "remove_tag" ? !!a.tag : a.type === "send_whatsapp" ? !!a.text.trim() : a.type === "send_email" ? !!a.template_id : a.type === "add_note" ? !!a.text.trim() : true)) &&
     (t.type === "on_enter_with_tag" || t.type === "on_tag_added" ? !!t.tag : true);
 
   return (
@@ -382,9 +391,9 @@ function AutomationEditor({
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="on_enter">Imediatamente ao entrar nesta etapa</SelectItem>
-                <SelectItem value="after_time">Depois de um tempo na etapa</SelectItem>
+                <SelectItem value="after_time" disabled={indexWA>=0}>Depois de um tempo na etapa</SelectItem>
                 <SelectItem value="on_enter_with_tag">Ao entrar na etapa com uma tag</SelectItem>
-                <SelectItem value="on_tag_added">Ao receber uma tag enquanto está nesta etapa</SelectItem>
+                <SelectItem value="on_tag_added" disabled={indexWA>=0}>Ao receber uma tag enquanto está nesta etapa</SelectItem>
               </SelectContent>
             </Select>
             {t.type === "after_time" && (
@@ -449,7 +458,7 @@ function AutomationEditor({
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[11px] font-bold text-white">{i + 1}</span>
                   <Select value={a.type} onValueChange={(v) => setAct(i, newAction(v as AutomationAction["type"], stages))}>
                     <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-                    <SelectContent>{ACTION_OPTS.map((o) => <SelectItem key={o.v} value={o.v}>{o.l}</SelectItem>)}</SelectContent>
+                    <SelectContent>{ACTION_OPTS.map((o) => <SelectItem key={o.v} value={o.v} disabled={o.v==="send_whatsapp" && (!entry || indexWA>=0)}>{o.l}</SelectItem>)}</SelectContent>
                   </Select>
                   <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-destructive" aria-label="Remover ação" onClick={() => set({ actions: draft.actions.filter((_, j) => j !== i) })}><Trash2 className="h-4 w-4" /></Button>
                 </div>
@@ -487,6 +496,19 @@ function AutomationEditor({
                     <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                     <SelectContent>{TEMPS.map((x) => <SelectItem key={x.v} value={x.v}>{x.l}</SelectItem>)}</SelectContent>
                   </Select>
+                )}
+                {a.type === "send_whatsapp" && (
+                  <div className="space-y-2 text-xs">
+                    <p className="font-medium">Somente para o telefone deste lead, na entrada individual.</p>
+                    <Textarea rows={4} aria-label="Mensagem de WhatsApp" maxLength={4096} value={a.text} placeholder="Olá, {primeiro_nome}! Recebemos seu contato." onChange={e=>setAct(i,{...a,text:e.target.value})}/>
+                    <div className="flex flex-wrap gap-1">
+                      {["primeiro_nome","nome","empresa","cidade","etapa","responsavel"].map(v=><button type="button" key={v} className="rounded border px-2 py-1 hover:bg-muted" onClick={()=>setAct(i,{...a,text:(a.text+"{"+v+"}").slice(0,4096)})}>{"{"+v+"}"}</button>)}
+                    </div>
+                    {a.text.trim() && <div className="rounded-lg bg-muted p-3"><b>Prévia com dados de exemplo</b><p className="mt-1 whitespace-pre-wrap break-words">{renderTemplate(a.text,SAMPLE_LEAD,{...SAMPLE_EXTRA,etapa:stageName})}</p></div>}
+                    <p className="text-muted-foreground">Sem disparos em lote ou retroativos. Limite por empresa de 1 WhatsApp automático do Kanban por minuto e 10 por hora. Excedentes são bloqueados, sem fila.</p>
+                    {misplaced && <p role="alert" className="text-destructive">Coloque o envio antes da ação de mover o lead.</p>}
+                    {!draft.active && <p className="font-medium">A automação está desligada. Use “Ativa” quando quiser iniciar os envios individuais.</p>}
+                  </div>
                 )}
                 {a.type === "send_email" && (
                   <div className="flex items-center gap-2">
@@ -527,13 +549,13 @@ function AutomationEditor({
             ))}
             <Select value="" onValueChange={(v) => set({ actions: [...draft.actions, newAction(v as AutomationAction["type"], stages)] })}>
               <SelectTrigger className="h-8 w-56 text-xs"><SelectValue placeholder="+ Adicionar ação" /></SelectTrigger>
-              <SelectContent>{ACTION_OPTS.map((o) => <SelectItem key={o.v} value={o.v}>{o.l}</SelectItem>)}</SelectContent>
+              <SelectContent>{ACTION_OPTS.map((o) => <SelectItem key={o.v} value={o.v} disabled={o.v==="send_whatsapp" && (!entry || indexWA>=0)}>{o.l}</SelectItem>)}</SelectContent>
             </Select>
           </section>
 
           <p className="text-[11px] text-muted-foreground">
             A automação roda uma vez por passagem do lead na etapa. Se ela mover o lead, as automações da etapa de destino também rodam (até 3 encadeamentos).
-            E-mails saem pelo Gmail de quem criou a automação; tarefas entram na Agenda dessa pessoa e no Google Agenda.
+            Operações em lote não enviam WhatsApp nem e-mail. E-mails saem pelo Gmail de quem criou a automação; tarefas entram na Agenda dessa pessoa e no Google Agenda.
           </p>
         </div>
         <DialogFooter>

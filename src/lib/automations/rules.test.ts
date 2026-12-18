@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { conditionsMatch, describeTrigger, renderTemplate, runKey, taskDueISO, triggerFires, type LeadFacts } from "./rules";
+import { leadNumber, stageMessageAllowed, hasDelivery, conditionsMatch, describeTrigger, renderTemplate, runKey, taskDueISO, triggerFires, type LeadFacts } from "./rules";
 
 const lead: LeadFacts = {
   id: "l1", name: "Maria Souza", company: "Clínica Sorriso", email: "maria@x.com", phone: "",
@@ -89,5 +89,28 @@ describe("modelo de e-mail em HTML", () => {
   });
   it("gera a versão em texto", () => {
     assert.equal(htmlToText('<h1>Oi</h1><p>Veja <a href="https://x.com">o site</a></p><ul><li>A</li></ul>'), "Oi\nVeja o site (https://x.com)\n• A");
+  });
+});
+
+describe("WhatsApp individual no Kanban",()=>{
+  const enter={kind:"enter"} as const;
+  const trigger={type:"on_enter"} as const;
+  it("aceita apenas entrada individual direta",()=>{
+    assert.equal(stageMessageAllowed("individual",trigger,enter,0),true);
+    assert.equal(stageMessageAllowed("individual",{type:"on_enter_with_tag",tag:"A"},enter,0),true);
+    for(const src of ["batch","indirect"] as const) assert.equal(stageMessageAllowed(src,trigger,enter,0),false);
+    assert.equal(stageMessageAllowed("individual",trigger,enter,1),false);
+    assert.equal(stageMessageAllowed("individual",trigger,{kind:"tick",now:new Date()},0),false);
+    assert.equal(stageMessageAllowed("individual",{type:"on_tag_added",tag:"A"},enter,0),false);
+  });
+  it("veda aplicação retroativa de mensagens",()=>{
+    assert.ok(hasDelivery([{type:"send_whatsapp",text:"Olá"}]));
+    assert.ok(hasDelivery([{type:"send_email",template_id:"abc"}]));
+    assert.ok(!hasDelivery([{type:"add_note",text:"interno"}]));
+  });
+  it("normaliza um telefone sem aceitar listas, grupos ou extensões",()=>{
+    assert.equal(leadNumber("(12) 99999-0000"),"5512999990000");
+    assert.equal(leadNumber("+55 12 99999-0000"),"5512999990000");
+    for(const s of [null,"","123","123@g.us","5512999990000,5512999990001","12 99999-0000 12 99999-0001"]) assert.equal(leadNumber(s),null);
   });
 });

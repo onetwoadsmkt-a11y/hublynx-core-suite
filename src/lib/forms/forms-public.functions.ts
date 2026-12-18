@@ -369,7 +369,7 @@ export const submitPublicForm = createServerFn({ method: "POST" })
     if (stageId) {
       try {
         const { fireLeadAutomations } = await import("@/lib/automations/engine.server");
-        await fireLeadAutomations({ leadId: lead.id as string, event: { kind: "enter" } });
+        await fireLeadAutomations({ leadId: lead.id as string, singleStage: stageId, event: { kind: "enter" } });
       } catch { /* automação nunca impede o envio do formulário */ }
     }
 

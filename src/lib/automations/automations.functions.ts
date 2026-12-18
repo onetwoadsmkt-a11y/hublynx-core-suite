@@ -86,6 +86,7 @@ const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("add_tag"), tag: z.string().min(1).max(40) }),
   z.object({ type: z.literal("remove_tag"), tag: z.string().min(1).max(40) }),
   z.object({ type: z.literal("set_temperature"), value: z.enum(["quente", "morno", "frio"]) }),
+  z.object({ type: z.literal("send_whatsapp"), text: z.string().trim().min(1).max(4096) }).strict(),
   z.object({ type: z.literal("send_email"), template_id: uuid }),
   z.object({
     type: z.literal("create_task"),
@@ -136,9 +137,14 @@ export const saveAutomation = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase as any;
+    const messages=data.actions.filter(x=>x.type==="send_whatsapp");
+    if(messages.length>1 || (messages.length && !["on_enter","on_enter_with_tag"].includes(data.trigger.type)))
+      throw new Error("Use uma mensagem individual ao entrar na etapa.");
+    if(messages.length && data.actions.slice(0,data.actions.findIndex(x=>x.type==="send_whatsapp")).some(x=>x.type==="move_stage"||x.type==="move_pipeline"))
+      throw new Error("Posicione o WhatsApp antes de mover o lead.");
     // A etapa precisa ser deste pipeline (e visível para quem salva).
-    const { data: stage } = await db.from("pipeline_stages").select("id, pipeline_id").eq("id", data.stageId).maybeSingle();
-    if (!stage || stage.pipeline_id !== data.pipelineId) throw new Error("Etapa inválida para este pipeline.");
+    const { data: stage } = await db.from("pipeline_stages").select("id, pipeline_id, organization_id").eq("id", data.stageId).maybeSingle();
+    if (!stage || stage.pipeline_id !== data.pipelineId || (messages.length && stage.organization_id!==data.organizationId)) throw new Error("Etapa inválida para este pipeline.");
     // "Enviar para outro pipeline": a etapa de destino precisa ser do pipeline escolhido e visível para quem salva.
     for (const act of data.actions) {
       if (act.type !== "move_pipeline") continue;

@@ -348,7 +348,7 @@ export const upsertLead = createServerFn({ method: "POST" })
       ((before as any).lead_classification !== (row as any)?.lead_classification || (before as any).temperature !== (row as any)?.temperature);
     if (row?.stage_id && (!lead.id || before?.stage_id !== row.stage_id || classChanged)) {
       const { fireLeadAutomations } = await import("@/lib/automations/engine.server");
-      await fireLeadAutomations({ leadId: row.id as string, event: { kind: "enter" } });
+      await fireLeadAutomations({ leadId: row.id as string, singleStage: !lead.id || (before && before.stage_id!==row.stage_id) ? row.stage_id : undefined, event: { kind: "enter" } });
     }
     return row;
   });
@@ -356,7 +356,7 @@ export const upsertLead = createServerFn({ method: "POST" })
 export const moveLead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ id: uuid, stage_id: uuid, position: z.number().int().min(0).optional() }).parse(d),
+    z.object({ id: uuid, stage_id: uuid, position: z.number().int().min(0).optional(), individual: z.literal(true).optional() }).parse(d),
   )
   .handler(async ({ data, context }) => {
     const { data: stage } = await context.supabase
@@ -396,7 +396,7 @@ export const moveLead = createServerFn({ method: "POST" })
     // Entrou numa etapa nova: automações da etapa (mover, tag, e-mail, tarefa…).
     if (current?.stage_id !== data.stage_id) {
       const { fireLeadAutomations } = await import("@/lib/automations/engine.server");
-      await fireLeadAutomations({ leadId: data.id, event: { kind: "enter" } });
+      await fireLeadAutomations({ leadId: data.id, event: { kind: "enter" }, singleStage: current && data.individual ? data.stage_id : undefined, batch: !data.individual });
     }
     return { ok: true as const, is_won: !!stage?.is_won, is_lost: !!stage?.is_lost };
   });

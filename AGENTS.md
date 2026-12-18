@@ -376,3 +376,5 @@
 - Deploy da função: substituir index.ts e engine.ts e ADICIONAR router.ts no editor do Supabase.
 - Deploy de 16/12/2026: o index.ts do painel recebeu o pacote único gerado por `esbuild backend/core-ai/core-ai-chat/index.ts --bundle --format=esm --external:npm:* --minify-whitespace --minify-syntax --charset=utf8` (inclui engine.ts e router.ts; o engine.ts antigo do painel fica sem uso). O código-fonte de verdade continua nos três arquivos do repositório.
 - Dashboard › Tarefas de hoje (16/12/2026): o check passou a conferir a linha gravada (`.select("id")`). Antes, quando o RLS recusava (executor marcando tarefa de outra pessoa), não aparecia erro e o check só "voltava". Agora mostra toast de erro/sucesso. Era a única tela de conclusão sem essa conferência.
+
+- Kanban: nunca habilitar disparos em massa. WhatsApp somente na entrada individual direta do lead, com destinatário derivado do cadastro e reserva atômica por empresa. Manter a proteção no servidor, inclusive em movimentações em lote, reprocessamento de etapas e ações encadeadas. Não enfileirar envios bloqueados.
