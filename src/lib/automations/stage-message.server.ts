@@ -16,29 +16,17 @@ export async function sendStageMessage(db:any, a:Automation, runId:string, lead:
   if(!channel.data || sub.error || sub.data.some((s:any)=>billingBlocked(s))) throw new Error("WhatsApp indisponível para a empresa");
   const text=renderTemplate(template,lead,{etapa:stage.data?.name,pipeline:stage.data?.pipelines?.name,responsavel:owner.data?.full_name}).trim();
   if(!text || text.length>4096) throw new Error("mensagem vazia ou longa demais");
-  const {data:status,error}=await db.rpc("core_wa_stage_reserve",{
-    p_org:org,p_run:runId,p_lead:lead.id,p_stage:a.stage_id,p_pass:lead.stage_entered_at,p_phone:lead.phone,p_action:template
+  const {data:reservation,error}=await db.rpc("core_wa_stage_prepare",{
+    p_org:org,p_run:runId,p_lead:lead.id,p_stage:a.stage_id,p_pass:lead.stage_entered_at,p_phone:lead.phone,p_action:template,p_message:text
   });
-  if(status==="limited") throw new Error("limite contra disparos em massa atingido. Sem reenvio automático");
-  if(error || status!=="ok") throw new Error("envio bloqueado por permissão, etapa ou duplicidade");
-  const secret=await db.rpc("core_wa_vault",{org});
-  if(secret.error || !secret.data) throw new Error("instância indisponível");
-  let result;
-  try {
-    const res=await fetch("https://hopeful-pine-557768.hostingersite.com/message/sendText/"+encodeURIComponent(channel.data.instance),{
-      method:"POST",redirect:"error",headers:{"Content-Type":"application/json",apikey:JSON.parse(secret.data).token},
-      body:JSON.stringify({number,text}),signal:AbortSignal.timeout(12000)
-    });
-    if(!res.ok) throw new Error();
-    result=await res.json();
-    if(!result?.key?.id) throw new Error();
-  }catch{throw new Error("envio sem confirmação. Confira a conversa antes de reenviar");}
-  const remote=result.key.remoteJid;
-  const phone=typeof remote==="string" && /^\d{8,15}@s\.whatsapp\.net$/.test(remote)?remote.split("@")[0]:number;
-  const saved=await db.from("core_wa_messages").upsert({
-    organization_id:org,phone,external_id:result.key.id,outgoing:true,body:text,sent_at:new Date().toISOString()
-  },{onConflict:"organization_id,phone,external_id",ignoreDuplicates:true});
-  if(saved.error) return "WhatsApp aceito pela API. Confira o histórico";
-  await db.from("core_wa_links").upsert({organization_id:org,phone,lead_id:lead.id},{onConflict:"organization_id,phone",ignoreDuplicates:true});
-  return "WhatsApp individual aceito pela API";
+  if(reservation?.status==="limited") throw new Error("limite contra disparos em massa atingido. Sem reenvio automático");
+  if(error || reservation?.status!=="ok" || !reservation.ticket) throw new Error("envio bloqueado por permissão, etapa ou duplicidade");
+
+  // O destinatário é resolvido no banco. Não encaminhar o telefone nem a chave de acesso.
+  const {data,error:transport}=await db.functions.invoke("core-whatsapp",{
+    body:{action:"kanban",ticket:reservation.ticket,text}
+  });
+  if(transport) throw new Error("Atendimento sem confirmação ("+(transport.context?.status??"rede")+"). Verifique a conversa antes de reenviar.");
+  if(!data?.ok) throw new Error(data?.error || "O Atendimento não confirmou o envio.");
+  return data.linked?"WhatsApp individual aceito pela API":"WhatsApp aceito pela API. Confira o vínculo do lead.";
 }

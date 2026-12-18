@@ -35,7 +35,10 @@ async function call(instance:string,token:string,path:string,method="GET",body?:
     method,redirect:"error",headers:{apikey:token,"Content-Type":"application/json"},
     body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(12000)
   });
-  if(!res.ok) throw new Problem("Evolution API ("+res.status+"). Confira a instância e o token.");
+  if(!res.ok){
+    const hint=res.status===401||res.status===403?"Revise a credencial da instância.":res.status===400?"Confira o número e a mensagem.":res.status===429?"Limite atingido.":"Confira a conexão da instância.";
+    throw new Problem("Evolution API ("+res.status+") · "+hint);
+  }
   return await res.json();
 }
 const update=(org:string,values:Record<string,unknown>)=>read(db.from("core_whatsapp").update(values).eq("organization_id",org));
@@ -59,6 +62,7 @@ async function sendText(c:any,token:string,number:string,text:string){
   try{
     await record(c.organization_id,{phone,external_id:result.key.id,outgoing:true,body:text,sent_at:new Date().toISOString()});
   }catch{throw new Problem("A API aceitou o envio. Falha ao salvar o histórico. Evite reenviar.");}
+  return phone;
 }
 async function event(req:Request,b:any){
   const secret=req.headers.get("x-core-hook");
@@ -85,12 +89,45 @@ async function event(req:Request,b:any){
   await update(org,{last_event:now,last_sent:now,last_error:null});
   return reply({ok:true});
 }
+export function leadNumber(value?:string|null){
+  const raw=value?.trim()??"";
+  if(!/^\+?[0-9() .-]+$/.test(raw)) return null;
+  const digits=raw.replace(/\D/g,"");
+  if(raw.startsWith("+")&&!digits.startsWith("55")) return /^[1-9]\d{7,14}$/.test(digits)?digits:null;
+  const local=digits.length>=12 && digits.startsWith("55")?digits.slice(2):digits;
+  if(raw.startsWith("+") && digits.length<12) return null;
+  return /^[1-9]{2}[2-9]\d{7,8}$/.test(local) ? "55"+local : null;
+}
+
+async function kanban(b:any){
+  if(typeof b.ticket!=="string" || !/^[a-f0-9-]{36}$/.test(b.ticket) ||
+     typeof b.text!=="string" || !b.text.trim() || b.text.length>4096) return reply({},403);
+  const item=await read(db.rpc("core_wa_stage_consume",{p_ticket:b.ticket,p_message:b.text}));
+  if(!item) return reply({},403);
+  const phone=leadNumber(item.phone);
+  check(phone && await permitted(item.org),"Telefone ou acesso ao Atendimento inválido.");
+  const c=await read(db.from("core_whatsapp").select("organization_id,instance").eq("organization_id",item.org).eq("configured",true).single());
+  const {token}=await secrets(item.org);
+  let address;
+  try {
+    const state=await call(c.instance,token,"instance/connectionState");
+    check(state?.instance?.state==="open","WhatsApp desconectado. Abra Atendimento → Configurações.");
+    address=await sendText(c,token,phone,b.text);
+  }catch(e){
+    if(e instanceof Problem) throw e;
+    throw new Problem("Evolution sem confirmação ("+(e instanceof Error && e.name==="TimeoutError"?"tempo esgotado":"rede ou resposta inválida")+"). Confira o chat antes de reenviar.");
+  }
+  const {error}=await db.from("core_wa_links").upsert({organization_id:item.org,phone:address,lead_id:item.lead},{onConflict:"organization_id,phone",ignoreDuplicates:true});
+  return reply({ok:true,linked:!error});
+}
+
 Deno.serve(async req=>{
   if(req.method==="OPTIONS") return new Response(null,{headers});
   if(req.method!=="POST") return reply({},405);
   try {
     const b=await req.json();
     if(new URL(req.url).pathname.endsWith("/events")) return await event(req,b);
+    if(b?.action==="kanban") return await kanban(b);
     const bearer=req.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
     if(!bearer) return reply({},401);
     const {data:{user}}=await db.auth.getUser(bearer);
