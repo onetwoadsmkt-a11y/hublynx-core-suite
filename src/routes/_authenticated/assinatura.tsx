@@ -19,7 +19,7 @@ import { toast } from "sonner";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { BillingHub } from "@/components/billing/BillingHub";
 import { getBillingStatus, startSubscription, getTransparentPayment } from "@/lib/billing/billing.functions";
-import { PLANS, PLAN_FEATURES, brl, validDocument, type BillingCycle } from "@/lib/billing/plans";
+import { PLANS, brl, validDocument, type BillingCycle } from "@/lib/billing/plans";
 
 export const Route = createFileRoute("/_authenticated/assinatura")({
   head: () => ({ meta: [{ title: "Assinatura e cobranças · Core Suite" }] }),
@@ -45,14 +45,14 @@ function SubscriptionPage() {
     return (
       <p className="p-6 text-sm">Selecione sua empresa fora do modo de suporte para consultar a assinatura.</p>
     );
-  return <BillingHub key={org.id} organizationId={org.id} checkout={(embedded) => <Checkout id={org.id} embedded={embedded} />} />;
+  return <BillingHub key={org.id} organizationId={org.id} checkout={(embedded,selection) => selection?<Checkout key={selection.revision} revision={selection.revision} monthly={selection.monthly} id={org.id} embedded={embedded} />:<p className="text-sm">Escolha seu plano em Ajustar plano para continuar com o pagamento.</p>} />;
 }
 
-function Checkout({ id, embedded = false }: { id: string; embedded?: boolean }) {
+function Checkout({ id, embedded = false,monthly,revision }: { id: string; embedded?: boolean;monthly:number;revision:number }) {
   const statusFn = useServerFn(getBillingStatus),
     startFn = useServerFn(startSubscription),
     paymentFn = useServerFn(getTransparentPayment);
-  const [cycle, setCycle] = useState<BillingCycle>("anual"),
+  const [cycle, setCycle] = useState<BillingCycle>("mensal"),
     [method, setMethod] = useState<"PIX" | "BOLETO">("PIX");
   const [review, setReview] = useState(false),
     [started, setStarted] = useState(false);
@@ -85,7 +85,7 @@ function Checkout({ id, embedded = false }: { id: string; embedded?: boolean }) 
   });
   const start = useMutation({
     mutationFn: () =>
-      startFn({ data: { organizationId: id, cycle, method, ...form, phone: form.phone || undefined } }),
+      startFn({ data: { organizationId: id, cycle, method,expectedPrice:monthly,revision, ...form, phone: form.phone || undefined } }),
     retry: false,
     onSuccess: () => {
       setStarted(true);
@@ -100,7 +100,7 @@ function Checkout({ id, embedded = false }: { id: string; embedded?: boolean }) 
   useEffect(() => {
     if (st?.org.name && !started) setForm((f) => (f.name ? f : { ...f, name: st.org.name }));
   }, [st?.org.name, started]);
-  const plan = PLANS[cycle],
+  const plan = {...PLANS[cycle],monthly,price:monthly},
     annual = cycle === "anual",
     manual = st?.org.status === "active" && !state;
   const available = st?.org.status === "trial" && !state && !started;
@@ -268,7 +268,7 @@ function Checkout({ id, embedded = false }: { id: string; embedded?: boolean }) 
                   </p>
                 )}
                 <div className="grid grid-cols-2 gap-3">
-                  {(["mensal", "anual"] as const).map((c) => (
+                  {(["mensal"] as BillingCycle[]).map((c) => (
                     <button
                       key={c}
                       type="button"
@@ -280,7 +280,7 @@ function Checkout({ id, embedded = false }: { id: string; embedded?: boolean }) 
                         {c === "mensal" ? "Mensal" : "Anual"}
                         {cycle === c && <Check size={15} />}
                       </span>
-                      <span className="text-base font-semibold sm:text-lg">{brl(PLANS[c].price)}</span>
+                      <span className="text-base font-semibold sm:text-lg">{brl(monthly)}</span>
                       <span className="text-xs font-normal text-muted-foreground">
                         {c === "mensal" ? "Por mês" : "Por ano"}
                       </span>
@@ -432,9 +432,9 @@ function Checkout({ id, embedded = false }: { id: string; embedded?: boolean }) 
               </div>
             </div>
             <div className={panel}>
-              <h3 className="mb-4 font-semibold">Incluído nos dois planos</h3>
+              <h3 className="mb-4 font-semibold">Sobre a assinatura</h3>
               <ul className="space-y-3 text-sm">
-                {PLAN_FEATURES.map((f) => (
+                {["Plano e adicionais conforme o resumo acima","Renovação mensal","Ajustes pelo administrador da conta"].map((f) => (
                   <li className="flex gap-2" key={f}>
                     <Check size={17} className="shrink-0 text-emerald-600" />
                     {f}

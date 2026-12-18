@@ -55,7 +55,7 @@ export const startSubscription = createServerFn({ method: "POST" })
     z
       .object({
         organizationId: z.string().uuid(),
-        cycle: z.enum(["mensal", "anual"]),
+        cycle: z.enum(["mensal", "anual"]), expectedPrice:z.number().positive(),revision:z.number().int().positive(),
         method: z.enum(["PIX", "BOLETO"]).default("PIX"),
         name: z.string().trim().min(3).max(120),
         document: z.string().trim().min(11).max(20),

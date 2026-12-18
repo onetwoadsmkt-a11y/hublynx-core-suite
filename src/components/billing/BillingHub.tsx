@@ -1,3 +1,5 @@
+import {PackageBuilder,SalesFlows,PlanTeam} from "./PackageBuilder";
+import {tiers,type Package} from "@/lib/billing/catalog";
 import "@/components/core-ai.css";
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -38,7 +40,7 @@ const wa = (msg: string) => WHATS + encodeURIComponent(msg);
 const TABS = [
   { id: "plano", label: "Meu plano" },
   { id: "ajustar", label: "Ajustar plano" },
-  { id: "complementos", label: "Complementos" },
+  { id:"team", label:"Usuários" },{id:"complementos", label:"Complementos"},
   { id: "uso", label: "Uso" },
   { id: "faturas", label: "Faturas" },
 ] as const;
@@ -80,7 +82,7 @@ export function BillingHub({
   checkout,
 }: {
   organizationId: string;
-  checkout: (embedded: boolean) => ReactNode;
+  checkout: (embedded: boolean,selection:Package|null) => ReactNode;
 }) {
   const fn = useServerFn(getMyBilling);
   const q = useQuery({
@@ -175,14 +177,17 @@ export function BillingHub({
             className="rounded-xl bg-primary px-5 py-3 font-semibold text-primary-foreground"
             onClick={() => setTab("ajustar")}
           >
-            Ajustar plano e usuários
+            Montar ou ajustar plano
           </button>
           <PlanTab d={d} checkout={checkout} />
         </>
       ) : tab === "ajustar" ? (
-        <PlanEditor d={d} id={organizationId} key={organizationId} />
+        <PackageBuilder d={d} id={organizationId} key={String(d.selected?.revision)+JSON.stringify(d.pending)} done={()=>setTab("plano")} />
+      ) : tab==="team" ? (
+        <><PlanEditor d={d} id={organizationId} key={organizationId} />{d.selected&&<PlanTeam id={organizationId}/>}</>
       ) : tab === "complementos" ? (
-        <AddonsTab d={d} edit={() => setTab("ajustar")} />
+        <>{d.selected?.config.bots?<SalesFlows id={organizationId} max={d.selected.config.bots}/>:null}
+        {d.selected?<button onClick={()=>setTab("ajustar")} className="rounded-xl border p-3 font-semibold">Ajustar adicionais</button>:<AddonsTab d={d} edit={() => setTab("ajustar")} />}</>
       ) : tab === "uso" ? (
         <UsageTab d={d} />
       ) : (
@@ -203,7 +208,7 @@ function PlanTab({
   checkout,
 }: {
   d: MyBilling;
-  checkout: (embedded: boolean) => ReactNode;
+  checkout: (embedded: boolean,selection:Package|null) => ReactNode;
 }) {
   const trial = d.org.status === "trial";
   const st = trial
@@ -245,15 +250,14 @@ function PlanTab({
           </div>
           <div>
             <p className="text-2xl font-bold">
-              {trial
+              {d.selected?tiers[d.selected.config.tier].name+" · Mensal":trial
                 ? "Teste grátis do Core Suite"
                 : d.plan.contract
                   ? "Plano Core · Contrato"
                   : `${planLabel(d.plan.name) ?? "Plano Core"}${d.plan.cycle === "anual" ? "" : " · Mensal"}`}
             </p>
             <p className="mt-1 text-sm opacity-75">
-              Tudo incluído: CRM, Formulários, Projetos, Agenda e portal do
-              cliente
+              {d.selected?.config.tier==="basic"?"CRM, Atendimento, Formulários e Agenda":"CRM, Atendimento, Formulários, Projetos, Agenda e portal do cliente"}
             </p>
           </div>
           <p className="flex items-baseline gap-1.5">
@@ -324,7 +328,7 @@ function PlanTab({
               </a>
             )}
           </div>
-          {!trial && d.plan.viaAsaas && d.plan.cycle !== "anual" && (
+          {!d.selected && !trial && d.plan.viaAsaas && d.plan.cycle !== "anual" && (
             <p className="text-sm opacity-90">
               Mude para o anual e ganhe 2 meses ·{" "}
               <a
@@ -377,7 +381,7 @@ function PlanTab({
             <span className="tabular-nums">{brl(d.bill.total)}</span>
           </div>
           <p className="rounded-xl bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-900 dark:text-emerald-200">
-            {d.terms.includedUsers
+            {d.selected?`${d.selected.config.full} vagas completas e ${d.selected.config.executors} de executor. Abra Usuários para incluir pessoas.`:d.terms.includedUsers
               ? `Seu contrato inclui até ${d.terms.includedUsers} usuários.`
               : `Você paga no máximo ${cap} usuários. A partir do ${cap + 1}º, sem custo.`}
             {d.bill.capped > 0
@@ -407,7 +411,7 @@ function PlanTab({
 
       {needsCheckout && (
         <section id="assinar" className="scroll-mt-6">
-          {checkout(true)}
+          {checkout(true,d.selected)}
         </section>
       )}
     </div>
@@ -448,20 +452,14 @@ function AddonsTab({ d, edit }: { d: MyBilling; edit: () => void }) {
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-bold">Atendimento</h2>
           <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-bold">
-            Em breve
+            WhatsApp
           </span>
         </div>
         <p className="text-sm text-muted-foreground">
           Caixa de atendimento com as conversas dos leads e clientes, ligada ao
           Pipeline.
         </p>
-        <button
-          type="button"
-          disabled
-          className="mt-auto inline-flex min-h-11 cursor-not-allowed items-center self-start rounded-xl border px-4 text-sm font-semibold opacity-60"
-        >
-          Em breve
-        </button>
+<Link to="/atendimento" className="font-semibold underline">Abrir atendimento</Link>
       </section>
 
       <section className="flex flex-col gap-3 rounded-2xl border bg-card p-6">
@@ -523,7 +521,7 @@ function UsageTab({ d }: { d: MyBilling }) {
   const PRICES = d.prices;
   const n = (v: number | null) =>
     v === null ? "—" : v.toLocaleString("pt-BR");
-  const incl = d.terms.includedUsers;
+  const incl = d.selected?d.selected.config.full+d.selected.config.executors:d.terms.includedUsers;
   const rows: {
     label: string;
     value: string;
@@ -765,7 +763,7 @@ function PlanEditor({ d, id }: { d: MyBilling; id: string }) {
     mode === "ai"
       ? aiPackages(d.prices).find((x) => x.quota === quota)
       : undefined;
-  const bill = computeBill({
+  const bill = d.selected?d.bill:computeBill({
     ...d.people,
     full: d.people.full + Number(action === "full"),
     project: d.people.project + Number(action === "project"),
@@ -780,7 +778,8 @@ function PlanEditor({ d, id }: { d: MyBilling; id: string }) {
         : null,
   });
   const delta = Math.round((bill.total - d.bill.total) * 100) / 100;
-  const ready =
+  const blocked=!!d.selected&&(mode==="ai"||action==="full"&&d.people.full>=d.selected.config.full||action==="project"&&d.people.project>=d.selected.config.executors);
+  const ready = !blocked&&(
     mode === "ai"
       ? d.ai.enabled &&
         !!pack &&
@@ -791,7 +790,7 @@ function PlanEditor({ d, id }: { d: MyBilling; id: string }) {
         : d.enabled.includes("projects") &&
           !!project &&
           !!(email.trim() || member) &&
-          !!q.data;
+          !!q.data);
   const change = useMutation({
     mutationFn: () =>
       save({
@@ -829,7 +828,7 @@ function PlanEditor({ d, id }: { d: MyBilling; id: string }) {
       await Promise.all(
         [
           "my-billing",
-          "plan-choices",
+          "plan-choices","plan-team",
           "subscriber-hub",
           "subscriber-detail",
           "my-org-access",
@@ -898,7 +897,7 @@ function PlanEditor({ d, id }: { d: MyBilling; id: string }) {
                 d.ai.used + " de " + d.ai.quota + " análises",
               ],
             ] as const
-          ).map(([key, title, Icon, n]) => (
+          ).filter(([key])=>!d.selected||key==="full"||key==="project"&&d.selected.config.tier!=="basic").map(([key, title, Icon, n]) => (
             <button
               key={key}
               type="button"
@@ -1105,12 +1104,7 @@ function PlanEditor({ d, id }: { d: MyBilling; id: string }) {
               <span>{brl(bill.total)}/mês</span>
             </div>
             <p className="text-xs text-muted-foreground">
-              O teto de cobrança é de{" "}
-              {d.plan.contract ? d.terms.userCap : d.prices.userCap} usuários. A
-              alteração vale imediatamente no Core.{" "}
-              {d.plan.viaAsaas
-                ? "A cobrança automática no Asaas permanece inalterada."
-                : "Nenhuma cobrança será emitida agora."}
+              {blocked?"Sem vaga livre. Aumente a capacidade em Ajustar plano antes de convidar.":d.selected?"Esta inclusão utiliza uma vaga já contratada.":"A prévia considera as condições do contrato atual."}
             </p>
             <button
               type="submit"

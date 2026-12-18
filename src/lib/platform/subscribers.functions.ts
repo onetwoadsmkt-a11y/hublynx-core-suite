@@ -1,3 +1,4 @@
+import {quote,tiers,type Package} from "@/lib/billing/catalog";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -127,6 +128,7 @@ export const listSubscriberHub = createServerFn({ method: "GET" })
     const aiByOrg = new Map<string, number>();
     for (const u of aiUsage) aiByOrg.set(u.organization_id, (aiByOrg.get(u.organization_id) ?? 0) + Number(u.units ?? 1));
 
+    const packs=await readAll<Package & {organization_id:string}>(()=>db.from("core_packages").select("*").order("organization_id"));
     const rows = orgs.map((o): SubscriberRow => {
       const sub = subByOrg.get(o.id);
       const lim = orgLimits(pkgs, o.storage_package ?? null);
@@ -145,7 +147,8 @@ export const listSubscriberHub = createServerFn({ method: "GET" })
         else people.portal++;
       }
       const t = termsByOrg.get(o.id);
-      const bill = computeBill({
+      const assigned=packs.find(p=>p.organization_id===o.id);
+      const bill = assigned?quote(assigned.config).bill:computeBill({
         ...people,
         cycle: sub?.billing_cycle === "anual" || sub?.billing_cycle === "YEARLY" ? "anual" : "mensal",
         terms: t ? { fixedPrice: t.fixed_price === null ? null : Number(t.fixed_price), includedUsers: t.included_users, userCap: Number(t.user_cap ?? 10), autoRenew: t.auto_renew !== false } : null,
@@ -161,7 +164,7 @@ export const listSubscriberHub = createServerFn({ method: "GET" })
         responsible: o.responsible_name ?? null,
         email: o.email ?? null,
         state: subscriberState(o, sub),
-        plan: sub?.plan ?? null,
+        plan: assigned?tiers[assigned.config.tier].name:sub?.plan ?? null,
         price: Number(sub?.price_monthly ?? 0),
         cycle: sub?.billing_cycle ?? null,
         viaAsaas: !!sub?.asaas_subscription_id,
@@ -232,7 +235,8 @@ export const getSubscriberDetail = createServerFn({ method: "GET" })
 
     const [terms, people, prices] = await Promise.all([readTerms(db, id), countMembers(db, id), loadPriceTable(db)]);
     const aiOn = enabled.has("core_ai");
-    const bill = computeBill({
+    const {data:assigned}=await db.from("core_packages").select("*").eq("organization_id",id).maybeSingle();
+    const bill = assigned?quote(assigned.config).bill:computeBill({
       full: people.full,
       project: people.project,
       portal: people.portal,
@@ -265,7 +269,7 @@ export const getSubscriberDetail = createServerFn({ method: "GET" })
       state: subscriberState(org, sub),
       subscription: sub
         ? {
-            plan: (sub.plan ?? null) as string | null,
+            plan: (assigned?tiers[(assigned as Package).config.tier].name:sub.plan ?? null) as string | null,
             status: (sub.status ?? null) as string | null,
             price_monthly: Number(sub.price_monthly ?? 0),
             billing_cycle: (sub.billing_cycle ?? null) as string | null,

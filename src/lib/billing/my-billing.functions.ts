@@ -1,3 +1,4 @@
+import {quote,tiers,type Package,type Consumption} from "./catalog";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -263,6 +264,9 @@ async function loadBilling(
       });
   }
 
+  const [pkg,usageNow,pending] = await Promise.all([db.from("core_packages").select("*").eq("organization_id",orgId).maybeSingle(),(db as any).rpc("core_pack_usage",{org:orgId}),db.from("core_package_pending").select("config").eq("organization_id",orgId).maybeSingle()]);
+  if(pkg.error||usageNow.error||pending.error)throw new Error("Não foi possível conferir os limites do plano.");
+  const selected=pkg.data as Package|null;
   const viaAsaas = !!sub?.asaas_subscription_id;
   const modulesResult = await db
     .from("organization_modules")
@@ -273,6 +277,7 @@ async function loadBilling(
     .filter((x: any) => x.modules?.active)
     .map((x: any) => x.modules.code);
   return {
+    selected, pending:pending.data?.config as Package["config"]|undefined, consumption:usageNow.data as Consumption,
     enabled,
     restricted: !!org?.projects_restricted,
     quotaVersion: ai?.configured ? ai.quota : null,
@@ -303,7 +308,7 @@ async function loadBilling(
       project: people.project,
       portal: people.portal,
     },
-    bill,
+    bill:selected?quote(selected.config).bill:bill,
     terms: {
       fixedPrice: terms.fixedPrice,
       includedUsers: terms.includedUsers,
@@ -330,11 +335,11 @@ async function loadBilling(
       databaseMb: Number(usage?.database_mb ?? 0),
       databaseLimitMb: lim.database_mb,
       storageMb: Number(usage?.storage_mb ?? 0),
-      storageLimitMb: lim.storage_mb,
+      storageLimitMb: selected?tiers[selected.config.tier].gb*1024:lim.storage_mb,
       measuredAt: (usage?.measured_at ?? null) as string | null,
       leads,
-      projects,
-      forms,
+      projects:usageNow.data.projects as number,
+      forms:usageNow.data.forms as number,
       pipelines,
       clients,
     },
@@ -468,7 +473,8 @@ export const applyPlanChange = createServerFn({ method: "POST" })
         (d.ai.active && pack.quota === d.ai.quota))
     )
       throw new Error("Confira a franquia e o consumo atual.");
-    const total = computeBill({
+    if(d.selected&&(action==="ai"||action==="full"&&d.people.full>=d.selected.config.full||action==="project"&&d.people.project>=d.selected.config.executors))throw new Error("Ajuste a capacidade do plano antes de continuar.");
+    const total = d.selected?d.bill.total:computeBill({
       ...d.people,
       full: d.people.full + Number(action === "full"),
       project: d.people.project + Number(action === "project"),
@@ -535,3 +541,57 @@ export const applyPlanChange = createServerFn({ method: "POST" })
     }
     return { invited: false };
   });
+
+export const configurePackage=createServerFn({method:"POST"}).middleware([requireSupabaseAuth])
+.inputValidator((v:unknown)=>{
+ const n=z.number().int().min(0).max(999);
+ return orgSchema.extend({revision:n.or(z.number().int().nonnegative()),tier:z.enum(["basic","advanced","pro"]),extra:n,executors:n,blocks:n,a100:n,a300:n,a500:n,total:z.number().finite()}).parse(v)
+})
+.handler(async({context,data})=>{
+ const {organizationId:id,revision,total,...choice}=data;
+ const db=await manager(id,context.userId);
+ const {bill,config}=quote(choice);
+ if(total!==bill.total)throw new Error("O valor mudou. Recarregue a página.");
+ const {data:sub,error}=await db.from("subscriptions").select("*").eq("organization_id",id).order("updated_at",{ascending:false}).limit(1).maybeSingle();
+ if(error||billingBlocked(sub))throw new Error("Confira os pagamentos antes de ajustar.");
+ const params={org:id,actor_id:context.userId,desired:config,expected:revision,amount:bill.total};
+ const result=await db.rpc("core_configure_pack",params);
+ if(result.error)throw new Error(result.error.code==="P0001"?result.error.message:"Não foi possível salvar o plano. Atualize e tente novamente.");
+ if(result.data==="sync"){
+ const {data:r,error:e}=await context.supabase.functions.invoke("asaas-checkout",{body:{action:"sync-package",organizationId:id,revision,amount:total}});
+ if(e||!r?.ok)throw new Error("Sincronização pendente. Reconfirme o mesmo ajuste para tentar novamente.");
+ }
+ return {ok:true};
+});
+export const manageSalesFlows=createServerFn({method:"POST"}).middleware([requireSupabaseAuth])
+.inputValidator((v:unknown)=>orgSchema.extend({keyword:z.string().trim().min(1).max(70).optional(),answer:z.string().trim().min(1).max(1000).optional(),remove:z.boolean().optional()}).parse(v))
+.handler(async({context,data})=>{
+ const id=data.organizationId,db=await manager(id,context.userId);
+ const table=()=>db.from("core_sales_flows");
+ const {data:pack}=await db.from("core_packages").select("config").eq("organization_id",id).maybeSingle();
+ if(!pack?.config?.bots)throw new Error("Sales Bot indisponível.");
+ if(data.keyword){
+ const keyword=data.keyword.toLowerCase();
+ if(!data.remove&&!data.answer)throw new Error("Digite uma resposta.");
+ const r=data.remove?await table().delete().eq("organization_id",id).eq("keyword",keyword):await table().upsert({organization_id:id,keyword,answer:data.answer},{onConflict:"organization_id,keyword"});
+ if(r.error)throw new Error("Confira o limite de fluxos e tente novamente.");
+ }
+ const r=await table().select("keyword,answer").eq("organization_id",id).order("keyword");
+ if(r.error)throw new Error("Falha ao carregar os fluxos.");
+ return r.data as {keyword:string;answer:string}[];
+});
+
+export const managePlanTeam=createServerFn({method:"POST"}).middleware([requireSupabaseAuth])
+.inputValidator((v:unknown)=>orgSchema.extend({change:z.object({member:z.string().uuid(),active:z.boolean()}).optional()}).parse(v))
+.handler(async({data,context})=>{
+ const id=data.organizationId,db=await manager(id,context.userId);
+ if(data.change){
+ const r=await db.from("organization_members").update({status:data.change.active?"active":"inactive"}).eq("organization_id",id).eq("user_id",data.change.member).in("role",["user","guest"]).eq("status",data.change.active?"inactive":"active").select("id").single();
+ if(r.error)throw new Error("Confira as vagas disponíveis e atualize a equipe.");
+ }
+ const r=await db.from("organization_members").select("user_id,role,status").eq("organization_id",id).in("status",["active","inactive"]);
+ if(r.error)throw new Error("Não foi possível carregar a equipe.");
+ const names=await db.from("profiles").select("id,full_name").in("id",r.data.map((m:any)=>m.user_id));
+ const {kindOf}=await countMembers(db,id);
+ return r.data.map((m:any)=>({id:String(m.user_id),name:String(names.data?.find((p:any)=>p.id===m.user_id)?.full_name||m.user_id.slice(0,8)),active:m.status==="active",admin:m.role==="org_admin",kind:m.role==="org_admin"?"Administrador":kindOf.get(m.user_id)??"Inativo"})) as {id:string;name:string;active:boolean;admin:boolean;kind:string}[];
+});

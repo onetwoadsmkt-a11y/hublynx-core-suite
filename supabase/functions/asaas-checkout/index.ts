@@ -26,9 +26,9 @@ const base = env === "production" ? "https://api.asaas.com/v3" : "https://api-sa
 function fail(message: string, status = 400) {
   return Response.json({ error: message }, { status });
 }
-async function api(path: string, body?: object) {
+async function api(path: string, body?: object, verb?: string) {
   const response = await fetch(base + path, {
-    method: body ? "POST" : "GET",
+    method: verb ?? (body ? "POST" : "GET"),
     headers: { access_token: key, "User-Agent": "CoreSuite/1.0", "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(15000),
@@ -135,6 +135,22 @@ Deno.serve(async (req) => {
     }
     if (!isAdmin) return fail("Somente o administrador pode gerenciar a cobrança.", 403);
     if (!configured || !env) return fail("Configuração do Asaas incompleta.", 503);
+    if(input.action==="sync-package"){
+      if(!enabled || !c || c.state!=="linked" || c.cycle!=="mensal" || !c.subscription_id || (env==="production" && s?.asaas_subscription_id!==c.subscription_id))return fail("Assinatura indisponível.",409);
+      const pending=await db.from("core_package_pending").select("*").eq("organization_id",id).eq("actor",uid).single();
+      const row=pending.data;
+      if(!row||row.revision!==input.revision||Number(row.monthly)!==input.amount)return fail("Revise o valor.",409);
+      const sid=encodeURIComponent(c.subscription_id);
+      const existing=await api("/subscriptions/"+sid);
+      if(existing.customer!==c.customer_id||existing.cycle!=="MONTHLY"||existing.status!=="ACTIVE")return fail("Confira a assinatura.",409);
+      if(Number(existing.value)!==Number(row.monthly)){
+        const updated=await api("/subscriptions/"+sid,{value:Number(row.monthly),updatePendingPayments:false,description:"Core Suite · "+row.config.tier},"PUT");
+        if(updated.id!==c.subscription_id||Number(updated.value)!==Number(row.monthly))return fail("Verifique o valor.",409);
+      }
+      const finished=await db.rpc("core_configure_pack",{org:id,actor_id:uid,desired:row.config,expected:row.revision,amount:Number(row.monthly),finish:true});
+      if(finished.error||finished.data!=="ok")return fail("Sincronização pendente.",409);
+      return Response.json({ok:true});
+    }
     if (input.action === "payment") {
       if (!c || c.environment !== env || c.state !== "linked") return Response.json({ payment: null });
       return Response.json({ payment: await payment(c.subscription_id, c.customer_id) });
@@ -162,9 +178,11 @@ Deno.serve(async (req) => {
       return fail("Dados inválidos.");
     const cpfCnpj = validDocument(document);
     if (!cpfCnpj) return fail("CPF ou CNPJ inválido.");
-    const plan = PLANS[cycle as "mensal" | "anual"];
+    const {data:pkg,error:packError}=await db.from("core_packages").select("*").eq("organization_id",id).maybeSingle();
+    if(packError||!pkg||cycle!=="mensal"||input.expectedPrice!==Number(pkg.monthly)||input.revision!==pkg.revision)return fail("Selecione e confirme o plano antes de pagar.",409);
+    const plan={...PLANS.mensal,price:Number(pkg.monthly),name:"Core "+pkg.config.tier};
     // A chave primária reserva o checkout antes de qualquer chamada externa.
-    const lock = await db.from("billing_checkouts").insert({ organization_id: id, environment: env, cycle });
+    const lock = await db.from("billing_checkouts").insert({ organization_id: id, environment: env, cycle,core_revision:pkg.revision,core_amount:plan.price });
     if (lock.error) return fail("Solicitação já em processamento ou indisponível.", 409);
     let external = false;
     try {

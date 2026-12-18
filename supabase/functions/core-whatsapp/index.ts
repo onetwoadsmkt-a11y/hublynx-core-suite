@@ -76,7 +76,17 @@ async function event(req:Request,b:any){
   if(!message || !await permitted(org)) return reply({ok:true});
   await record(org,message);
   const number=incoming(b,c);
-  if(!number) return reply({ok:true});
+  if(!number){
+    // Fluxos iniciados pelo contato. A mensagem de ausência tem prioridade.
+    const age=Date.now()-Date.parse(message.sent_at);
+    const raw=b.data?.message?.conversation??b.data?.message?.extendedTextMessage?.text;
+    if(b.event==="messages.upsert" && !message.outgoing && typeof raw==="string" && raw.trim().length>0 && raw.length<=70 && age>=0 && age<120000 && !(c.enabled&&Date.now()>=Date.parse(c.starts_at)&&Date.now()<Date.parse(c.ends_at))){
+      const who=await digest(auth+":"+message.phone);
+      const {data:answer}=await db.rpc("core_sales_reply",{org,who,mid:message.external_id,word:raw});
+      if(typeof answer==="string"&&answer) await sendText(c,token,message.phone,answer);
+    }
+    return reply({ok:true});
+  }
   const contact=await digest(auth+":"+number);
   if(!await read(db.rpc("core_wa_claim",{org,contact,expected_message:c.message}))) return reply({ok:true});
   const now=new Date().toISOString();
