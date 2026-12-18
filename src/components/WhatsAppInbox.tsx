@@ -6,7 +6,6 @@ import { openLeadCard } from "@/components/pipeline/LeadCardHost";
 import { useOrgAccess } from "@/hooks/useOrgAccess";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogFooter, AlertDialogTitle, AlertDialogDescription, AlertDialogCancel } from "@/components/ui/alert-dialog";
 import { Textarea } from "@/components/ui/textarea";
 
 type Api=(org:string,action:string,fields?:Record<string,unknown>)=>Promise<any>;
@@ -69,6 +68,8 @@ function Conversation({org,api,connected,peer,back}:Props & {peer:Person;back:()
   const access=useOrgAccess();
   const crm=access.hasModule("crm");
   const [preview,setPreview]=useState<{through:number;count:number}|null>(null);
+  const [seconds,setSeconds]=useState(6);
+  const [notice,setNotice]=useState("");
   const [clearing,setClearing]=useState(false);
   const qc=useQueryClient();
   const [draft,setDraft]=useState("");
@@ -81,12 +82,15 @@ function Conversation({org,api,connected,peer,back}:Props & {peer:Person;back:()
   const latest=history.data?.items.at(-1)?.id;
   useEffect(()=>{if(list.current && stick.current) list.current.scrollTop=list.current.scrollHeight;},[latest]);
   async function requestClear(){
+    if(preview || clearing || sending) return;
+    setNotice("");
     setClearing(true);
     try{
       const snapshot=await api(org,"clearPreview",{phone});
       if(!snapshot.through || !snapshot.count) throw new Error("Histórico indisponível.");
+      setSeconds(6);
       setPreview(snapshot);
-    }catch(e){toast.error(e instanceof Error?e.message:"Não foi possível consultar o histórico.");}
+    }catch(e){setNotice(e instanceof Error?e.message:"Não foi possível consultar o histórico.");}
     finally{setClearing(false);}
   }
   async function clearHistory(){
@@ -102,12 +106,25 @@ function Conversation({org,api,connected,peer,back}:Props & {peer:Person;back:()
       qc.setQueriesData<{items:Thread[];more:boolean}>({queryKey:inboxKey},old=>old&&({...old,items:old.items.filter(t=>t.phone!==phone)}));
       setLimit(50);
       setShow(false);
-      toast.success("Histórico limpo no Core.");
+      setNotice("Histórico limpo no Core.");
       void qc.invalidateQueries({queryKey:historyKey});
       void qc.invalidateQueries({queryKey:inboxKey});
-    }catch(e){toast.error(e instanceof Error?e.message:"Não foi possível limpar o histórico.");}
+    }catch(e){setNotice(e instanceof Error?e.message:"Não foi possível limpar o histórico.");}
     finally{setClearing(false);setPreview(null);}
   }
+  useEffect(()=>{
+    if(!preview || clearing) return;
+    const timer=window.setTimeout(()=>{
+      if(seconds>1) setSeconds(seconds-1);
+      else void clearHistory();
+    },1000);
+    return ()=>window.clearTimeout(timer);
+  },[preview,clearing,seconds]);
+  useEffect(()=>{
+    if(!notice) return;
+    const timer=window.setTimeout(()=>setNotice(""),4500);
+    return ()=>window.clearTimeout(timer);
+  },[notice]);
   async function send(){
     if(!connected || sending || !draft.trim()) return;
     setSending(true);
@@ -123,34 +140,21 @@ function Conversation({org,api,connected,peer,back}:Props & {peer:Person;back:()
       <Button variant="ghost" size="icon" className="md:hidden" aria-label="Voltar" onClick={back}><ArrowLeft className="size-4"/></Button>
       <div className="min-w-0 flex-1"><h2 className="truncate text-sm font-semibold">{peer.contact||"+"+phone}</h2>{peer.contact&&<p className="text-xs text-muted-foreground">+{phone}</p>}</div>
       {crm&&<Button variant="outline" size="sm" onClick={()=>setShow(!show)}><UserRound className="mr-1 size-4"/>Lead</Button>}
-      {access.role==="org_admin"&&<Button variant="ghost" size="sm" className="shrink-0 gap-1.5 px-2 text-destructive hover:text-destructive" disabled={clearing||sending||!history.data?.items.length} title="Limpar histórico" aria-label="Limpar histórico" onClick={requestClear}>
+      {access.role==="org_admin"&&<Button variant="ghost" size="sm" className="shrink-0 gap-1.5 px-2 text-destructive hover:text-destructive" disabled={!!preview||clearing||sending||!history.data?.items.length} title="Limpar histórico" aria-label="Limpar histórico" onClick={requestClear}>
         <Trash2 className="size-4"/><span className="hidden lg:inline">Limpar histórico</span>
       </Button>}
     </header>
-    <AlertDialog open={!!preview} onOpenChange={open=>{if(!open&&!clearing)setPreview(null);}}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Limpar histórico desta conversa?</AlertDialogTitle>
-          <AlertDialogDescription asChild>
-            <div className="space-y-3 text-sm text-muted-foreground">
-              <p className="break-words font-semibold text-foreground">{peer.contact} +{phone}</p>
-              <p>Você vai excluir {preview?.count} {preview?.count===1?"mensagem":"mensagens"} do Core para toda a equipe, incluindo as que ficaram fora da tela. Esta ação é irreversível.</p>
-              <p>O WhatsApp do celular, o cadastro do lead e as automações serão preservados. Mensagens novas continuarão chegando.</p>
-            </div>
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={clearing}>Cancelar</AlertDialogCancel>
-          <Button variant="destructive" disabled={clearing} onClick={clearHistory}>{clearing?"Limpando…":"Confirmar exclusão"}</Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    {preview && <div className="flex items-center justify-between gap-2 border-b bg-muted px-3 py-2 text-sm">
+      <span role="status">{clearing?"Limpando histórico…":`Exclusão para toda a equipe em ${seconds}s · ${preview.count} ${preview.count===1?"mensagem":"mensagens"}`}</span>
+      {!clearing&&<Button size="sm" variant="outline" onClick={()=>setPreview(null)}>Desfazer</Button>}
+    </div>}
+    {notice && <p role="status" className="border-b px-3 py-2 text-sm">{notice}</p>}
     {crm&&show&&<LeadPanel org={org} api={api} phone={phone}/>}
     <div className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-muted/35 p-4" ref={list} onScroll={e=>{const el=e.currentTarget;stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;}}>
       {history.error&&<p role="alert" className="text-sm">Não foi possível atualizar o histórico.</p>}
-      {history.isPending?<p className="text-sm">Carregando…</p>:history.data?.more&&<Button variant="outline" size="sm" disabled={limit>=500} onClick={()=>setLimit(limit+50)}>{limit>=500?"Exibindo as últimas 500":"Mensagens anteriores"}</Button>}
+      {history.isPending?<p className="text-sm">Carregando…</p>:!preview&&history.data?.more&&<Button variant="outline" size="sm" disabled={limit>=500} onClick={()=>setLimit(limit+50)}>{limit>=500?"Exibindo as últimas 500":"Mensagens anteriores"}</Button>}
       {history.data?.items.length===0&&<p className="text-center text-sm text-muted-foreground">Nenhuma mensagem registrada no Core para este número.</p>}
-      {history.data?.items.map(m=><div key={m.id} className={"w-fit max-w-[85%] rounded-2xl px-3 py-2 shadow-sm "+(m.outgoing?"ml-auto rounded-br-sm bg-primary text-primary-foreground":"rounded-bl-sm border bg-card")}>
+      {history.data?.items.filter(m=>!preview||m.id>preview.through).map(m=><div key={m.id} className={"w-fit max-w-[85%] rounded-2xl px-3 py-2 shadow-sm "+(m.outgoing?"ml-auto rounded-br-sm bg-primary text-primary-foreground":"rounded-bl-sm border bg-card")}>
         <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{m.body}</p>
         <time className="mt-1 block text-right text-[10px] opacity-75" dateTime={m.sent_at}>{stamp(m.sent_at)}</time>
       </div>)}
