@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Building2, ChevronRight, CircleCheck, Search, Sparkles, Wallet } from "lucide-react";
+import { Building2, ChevronRight, CircleCheck, Trash2, Search, Sparkles, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { listSubscriberHub } from "@/lib/platform/subscribers.functions";
 import { createSubscriber } from "@/lib/subscriptions/subscriptions.functions";
@@ -151,6 +151,13 @@ function SubscribersPage() {
                       <Link to="/admin/assinantes/$orgId" params={{ orgId: r.id }} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
                         {r.name}
                       </Link>
+                      {r.id !== "2d4ce02e-5e15-4b0d-8192-0ca9a63aff1f" && (
+                        <Link to="/admin/assinantes/$orgId" params={{ orgId: r.id }} hash="excluir-assinante"
+                          aria-label={`Excluir assinante ${r.name}`} onClick={(e) => e.stopPropagation()}
+                          className="mt-1 flex w-fit items-center gap-1 whitespace-nowrap py-1 text-xs text-destructive hover:underline">
+                          <Trash2 className="size-3.5" /> Excluir assinante
+                        </Link>
+                      )}
                       <p className="text-xs text-muted-foreground">{r.responsible || r.email || "—"}</p>
                     </td>
                     <td className="px-3 py-3"><StateBadge state={r.state} /></td>

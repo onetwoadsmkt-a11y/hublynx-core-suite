@@ -552,23 +552,25 @@ export const deleteSubscriberOrg = createServerFn({ method: "POST" })
     if (!org) throw new Error("Empresa não encontrada.");
     if (org.status !== "suspended" && org.status !== "cancelled") throw new Error("Desative a conta antes de excluir.");
     if (org.name.trim().toLowerCase() !== data.confirmName.trim().toLowerCase()) throw new Error("O nome digitado não confere.");
-    const { data: members } = await db.from("organization_members").select("user_id").eq("organization_id", data.orgId);
+    const { data: members, error: memberError } = await db.from("organization_members").select("user_id").eq("organization_id", data.orgId);
+    if (memberError || !members) throw new Error("Não foi possível conferir os usuários da empresa.");
     const ids = [...new Set(((members ?? []) as any[]).map((m) => m.user_id as string))];
     const { error } = await db.rpc("delete_organization", { _org: data.orgId });
     if (error) {
       if (/function .*delete_organization|does not exist|schema cache/i.test(error.message)) throw new Error("Rode a migração 44 para excluir contas.");
       throw new Error(`O banco não apagou a empresa (ela continua desativada): ${error.message}`);
     }
-    let users = 0;
+    let users = 0, pending = 0;
     for (const uid of ids) {
       if (uid === context.userId) continue;
-      const [{ count }, { data: pa }] = await Promise.all([
+      const [{ count, error: countError }, { data: pa, error: adminError }] = await Promise.all([
         db.from("organization_members").select("id", { count: "exact", head: true }).eq("user_id", uid),
         db.from("platform_admins").select("user_id").eq("user_id", uid).maybeSingle(),
       ]);
-      if ((count ?? 0) > 0 || pa) continue;
+      if (countError || adminError || count == null) { pending++; continue; }
+      if (count !== 0 || pa) continue;
       const del = await db.auth.admin.deleteUser(uid);
-      if (!del.error) users++;
+      if (!del.error) users++; else pending++;
     }
-    return { ok: true as const, users };
+    return { ok: true as const, users, pending };
   });

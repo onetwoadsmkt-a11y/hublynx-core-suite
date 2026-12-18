@@ -1,3 +1,4 @@
+import { useLocation } from "@tanstack/react-router";
 import { WhatsAppAdmin } from "@/components/WhatsAppPanel";
 import { useEffect, useState, type ReactNode } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -103,7 +104,7 @@ function SubscriberPage() {
         />
       </div>
 
-      <StatusActions d={d} />
+      {d.org.id !== "2d4ce02e-5e15-4b0d-8192-0ca9a63aff1f" && <StatusActions key={d.org.id} d={d} />}
       <SectionTitle n="1" title="Empresa e responsável" />
       <CompanyTab d={d} />
       <SectionTitle n="2" title="Plano e mensalidade" />
@@ -160,7 +161,12 @@ function StatusActions({ d }: { d: SubscriberDetail }) {
   const refresh = useRefresh(d.org.id);
   const navigate = useNavigate();
   const [confirm, setConfirm] = useState("");
-  const [askDelete, setAskDelete] = useState(false);
+  const fromList = useLocation({ select: loc => loc.hash === "excluir-assinante" });
+  const [askDelete, setAskDelete] = useState(fromList);
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (fromList) document.getElementById("excluir-assinante")?.scrollIntoView({ block: "center" });
+  }, [fromList]);
   const off = d.org.status === "suspended" || d.org.status === "cancelled";
   const toggle = useMutation({
     mutationFn: () => setActive({ data: { orgId: d.org.id, active: off } }),
@@ -169,7 +175,13 @@ function StatusActions({ d }: { d: SubscriberDetail }) {
   });
   const remove = useMutation({
     mutationFn: () => del({ data: { orgId: d.org.id, confirmName: confirm } }),
-    onSuccess: (r) => { toast.success(`Conta excluída${r.users ? ` (${r.users} login(s) removido(s))` : ""}`); void navigate({ to: "/admin/assinantes" }); },
+    onSuccess: (r) => {
+      toast.success(`Assinante excluído. Logins removidos: ${r.users}.`);
+      if (r.pending) toast.warning("Alguns logins precisam de revisão. Nenhum login com vínculo pendente de verificação foi removido.");
+      void qc.invalidateQueries({ queryKey: ["subscriber-hub"] });
+      void qc.invalidateQueries({ queryKey: ["my-org-access"] });
+      void navigate({ to: "/admin/assinantes", replace: true });
+    },
     onError: (e: Error) => toast.error(e.message),
   });
   return (
@@ -183,24 +195,31 @@ function StatusActions({ d }: { d: SubscriberDetail }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant={off ? "default" : "outline"} disabled={toggle.isPending} onClick={() => toggle.mutate()}>
+          <Button variant={off ? "default" : "outline"} disabled={toggle.isPending || remove.isPending} onClick={() => { setConfirm(""); if (off) setAskDelete(false); toggle.mutate(); }}>
             {off ? "Ativar conta" : "Desativar conta"}
           </Button>
-          <Button variant="ghost" className="text-destructive hover:text-destructive" disabled={!off} title={off ? "" : "Desative a conta antes de excluir"} onClick={() => setAskDelete((v) => !v)}>
-            Excluir conta
+          <Button id="excluir-assinante" variant="ghost" className="text-destructive hover:text-destructive"
+            disabled={toggle.isPending || remove.isPending} aria-expanded={askDelete}
+            onClick={() => { setConfirm(""); setAskDelete(!askDelete); }}>
+            Excluir assinante
           </Button>
         </div>
       </div>
-      {askDelete && off && (
-        <div className="mt-4 space-y-2 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm">
-          <p className="font-semibold text-destructive">Excluir de vez “{d.org.name}”?</p>
-          <p className="text-muted-foreground">Apaga todos os dados da empresa (leads, projetos, tarefas, arquivos registrados, assinatura) e os logins que só pertencem a ela. Não dá para desfazer.</p>
-          <Label className="text-xs">Digite o nome da empresa para confirmar</Label>
+      {askDelete && (
+        <div className="mt-4 space-y-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm">
+          <p className="font-semibold text-destructive">Excluir o assinante “{d.org.name}”?</p>
+          <p>A exclusão é permanente. Remove os dados da empresa no Core e pode apagar logins exclusivos. Usuários de outras empresas mantêm seus acessos.</p>
+          <p className="font-medium">A exclusão no Core não cancela cobranças no Asaas. Se houver uma assinatura recorrente, confira o cancelamento antes de prosseguir.</p>
+          {!off ? <p>Primeiro, clique em <strong>Desativar conta</strong> acima. Isso bloqueia o acesso da equipe e preserva os dados até a confirmação final.</p> :
+            <>
+              <Label htmlFor="confirm-org-name">Digite o nome da empresa para confirmar</Label>
+              <Input id="confirm-org-name" autoComplete="off" disabled={remove.isPending} value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={d.org.name} />
+            </>}
           <div className="flex flex-wrap gap-2">
-            <Input value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={d.org.name} className="min-w-[220px] flex-1" />
-            <Button variant="destructive" disabled={remove.isPending || confirm.trim().toLowerCase() !== d.org.name.trim().toLowerCase()} onClick={() => remove.mutate()}>
-              {remove.isPending ? "Excluindo…" : "Excluir de vez"}
-            </Button>
+            <Button variant="outline" disabled={remove.isPending || toggle.isPending} onClick={() => { setConfirm(""); setAskDelete(false); }}>Fechar</Button>
+            {off && <Button variant="destructive" disabled={remove.isPending || toggle.isPending || !confirm.trim() || confirm.trim().toLowerCase() !== d.org.name.trim().toLowerCase()} onClick={() => remove.mutate()}>
+              {remove.isPending ? "Excluindo…" : "Excluir definitivamente"}
+            </Button>}
           </div>
         </div>
       )}
