@@ -1,3 +1,4 @@
+import { WhatsAppLaunch } from "@/components/WhatsAppLaunch";
 import "@/components/core-ai.css";
 import { ChangePasswordDialog } from "@/components/security/ChangePasswordDialog";
 import { type ReactNode, useState, useEffect } from "react";
@@ -516,6 +517,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <PriorityAlertModal />
         <LeadCardHost />
         <OfflineBanner />
+        <WhatsAppLaunch />
       </div>
     </div>
   );
